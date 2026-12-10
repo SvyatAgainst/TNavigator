@@ -92,3 +92,37 @@ test('a late refresh cannot overwrite the selected child', async ({ page }) => {
   }
   await expect(page.getByText('4.35')).toBeVisible();
 });
+
+test('a signed-in user can request AI advice after seeing the quiz results', async ({ page }) => {
+  const signup = await page.request.post('/api/auth/register', {
+    headers: { 'X-TN-Browser': '1' },
+    data: { email: 'browser-ai@example.org', password: 'test-browser-ai-2026', role: 'school' },
+  });
+  expect(signup.ok()).toBe(true);
+  await page.route('**/api/catalog/meta', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), llm_available: true } });
+  });
+  const calls: boolean[] = [];
+  await page.route('**/api/quiz/evaluate', async (route) => {
+    const request = route.request().postDataJSON();
+    calls.push(request.use_llm);
+    const response = await route.fetch();
+    if (request.use_llm) {
+      await route.fulfill({ response, json: { ...await response.json(), ai_tip: 'Начни с небольшого проекта.' } });
+    } else {
+      await route.fulfill({ response });
+    }
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Пройти тест' }).click();
+  for (let question = 0; question < 3; question++) {
+    await page.locator('.options button').first().click();
+    await page.getByRole('button', { name: question === 2 ? /Показать результат/ : /Дальше/ }).click();
+  }
+  expect(calls).toEqual([false]);
+  await page.getByRole('button', { name: 'Получить совет ИИ' }).click();
+  await expect(page.getByRole('status')).toHaveText('Начни с небольшого проекта.');
+  expect(calls).toEqual([false, true]);
+});

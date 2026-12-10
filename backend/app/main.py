@@ -31,7 +31,7 @@ from .synthetic_vuz import (
     SYNTHETIC_VERSIONS, get_synthetic_version, set_synthetic_version, render_synthetic_html
 )
 from .agent import run_monitoring_agent, generate_soft_advice_llm, monitor_lock
-from .config import DEMO_ADMIN_SECRET, DEMO_ENABLED, LLM_ENABLED, LLM_MODEL, PRODUCTION
+from .config import DEMO_ADMIN_SECRET, DEMO_ENABLED, LLM_AVAILABLE, LLM_MODEL, PRODUCTION
 from .directory import router as directory_router
 from .request_security import RequestSecurity, client_ip, limits
 
@@ -235,6 +235,7 @@ def catalog_meta(db: Session = Depends(get_db)):
     topics = db.query(Topic).all()
     return {
         "demo_enabled": DEMO_ENABLED,
+        "llm_available": LLM_AVAILABLE,
         "industries": INDUSTRIES,
         "quiz_questions": QUIZ_QUESTIONS,
         "fgos_specialties": FGOS_SPECIALTIES,
@@ -246,7 +247,7 @@ def catalog_meta(db: Session = Depends(get_db)):
 @app.post("/api/quiz/evaluate")
 async def quiz_evaluate(req: QuizRequest, request: Request, db: Session = Depends(get_db)):
     result = evaluate_quiz(req.answers)
-    if req.use_llm and LLM_ENABLED:
+    if req.use_llm and LLM_AVAILABLE:
         user = get_optional_user(db, request)
         if not user or _guest(user) or _example(user):
             raise HTTPException(401, "Войди, чтобы получить подсказку ИИ.")
@@ -797,7 +798,7 @@ def api_get_synthetic_status(db: Session = Depends(get_db)):
             for k, v in SYNTHETIC_VERSIONS.items()
         ],
         "source_url": "/synthetic-vuz",
-        "llm_model": LLM_MODEL if LLM_ENABLED else None,
+        "llm_model": LLM_MODEL if LLM_AVAILABLE else None,
         "snapshots": [
             {
                 "id": s.id,
@@ -829,7 +830,7 @@ async def api_run_agent(req: AgentCheckRequest, db: Session = Depends(get_db)):
         with database_lock("monitor", 202) as acquired:
             if not acquired:
                 raise HTTPException(409, "Мониторинг уже выполняется.")
-            return await run_monitoring_agent(db, program_ids=req.program_ids, use_llm=req.use_llm and LLM_ENABLED)
+            return await run_monitoring_agent(db, program_ids=req.program_ids, use_llm=req.use_llm and LLM_AVAILABLE)
 
 
 @app.post("/api/metrics/benchmark", dependencies=[Depends(require_demo_admin)])

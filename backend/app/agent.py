@@ -22,7 +22,7 @@ from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .config import LLM_API_KEY, LLM_BASE_URL, LLM_MODEL, LOCAL_DNS_PROXY_SUBNET
+from .config import LLM_API_KEY, LLM_BASE_URL, LLM_CONFIGURED, LLM_MODEL, LOCAL_DNS_PROXY_SUBNET
 from .models import Program, ProgramRequirement, ProgramSourceCheck, Topic, RuleSnapshot, UserPlan, Profile, plan_programs, utc_now
 from .seed import compute_rules_hash
 from .public_http import PublicHTTP, SourceUnavailable, bounded_body, source_host
@@ -34,7 +34,7 @@ monitor_lock = asyncio.Lock()
 
 
 def _get_llm_client() -> Optional[AsyncOpenAI]:
-    if not LLM_API_KEY or LLM_API_KEY == "your-api-key-here":
+    if not LLM_CONFIGURED:
         return None
     http_client = httpx.AsyncClient(timeout=20.0, verify=certifi.where())
     return AsyncOpenAI(
@@ -133,7 +133,7 @@ async def _extract_with_llm(page_text: str, valid_topics: List[dict]) -> Optiona
         parsed["required_topics"] = clean_topics
         return parsed
     except Exception as e:
-        logger.warning("LLM extraction failed, falling back to deterministic parser: %s", e)
+        logger.warning("LLM extraction failed (%s, HTTP status %s)", type(e).__name__, getattr(e, "status_code", None))
         return None
     finally:
         await client.close()
@@ -161,7 +161,7 @@ async def generate_soft_advice_llm(role: str, interests: List[str], industry: st
         )
         return (resp.choices[0].message.content or "").strip()
     except Exception as e:
-        logger.warning("Soft advice LLM skipped: %s", e)
+        logger.warning("LLM advice unavailable (%s, HTTP status %s)", type(e).__name__, getattr(e, "status_code", None))
         return None
     finally:
         await client.close()
@@ -514,6 +514,6 @@ async def run_monitoring_agent(
         "checked_count": len(events),
         "recalculated_plans": recalculated_plans,
         "llm_model": LLM_MODEL,
-        "llm_configured": bool(LLM_API_KEY and LLM_API_KEY != "your-api-key-here"),
+        "llm_configured": LLM_CONFIGURED,
         "events": events,
     }

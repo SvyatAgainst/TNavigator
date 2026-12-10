@@ -8,6 +8,7 @@ os.environ["DEMO_ENABLED"] = "true"
 os.environ["DEMO_ADMIN_SECRET"] = "test-demo-admin-key"
 DEMO_ADMIN = {"X-Demo-Key": os.environ["DEMO_ADMIN_SECRET"]}
 os.environ["MONITOR_INTERVAL_SECONDS"] = "0"
+os.environ["LLM_ENABLED"] = "false"
 os.environ["DATABASE_URL"] = "sqlite:///./test_tnavigation.db"
 
 from app.main import app  # noqa: E402
@@ -393,3 +394,41 @@ def test_vacancy_api_accepts_a_successful_empty_result():
         return await _vacancy_page(Client(), asyncio.Semaphore(1), "стажёрка", INTERNSHIPS, 100, 0)
 
     assert asyncio.run(lookup()) == (0, [])
+
+
+def test_quiz_ai_advice_is_opt_in_and_requires_an_account(client, monkeypatch):
+    from app import main
+
+    calls = []
+
+    async def advice(**context):
+        calls.append(context)
+        return "Начни с небольшого самостоятельного задания."
+
+    monkeypatch.setattr(main, "LLM_AVAILABLE", True)
+    monkeypatch.setattr(main, "quiz_advice_cache", {})
+    monkeypatch.setattr(main, "generate_soft_advice_llm", advice)
+    answers = {"answers": [1, 0, 2], "role": "school"}
+    assert "ai_tip" not in client.post("/api/quiz/evaluate", json=answers).json()
+    request = {**answers, "use_llm": True}
+    assert client.post("/api/quiz/evaluate", json=request).status_code == 401
+    assert not calls
+
+    user = client.post("/api/auth/register", json={
+        "email": "quiz-ai@example.org", "password": "test-quiz-ai-2026", "role": "school",
+    })
+    assert user.status_code == 200
+    headers = auth(user.json()["token"])
+    for _ in range(2):
+        response = client.post("/api/quiz/evaluate", json=request, headers=headers)
+        assert response.status_code == 200
+        assert response.json()["ai_tip"] == "Начни с небольшого самостоятельного задания."
+    assert len(calls) == 1
+    assert set(calls[0]) == {"role", "interests", "industry", "programs"}
+
+
+def test_sqlite_connections_enforce_foreign_keys():
+    from app.database import engine
+
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1

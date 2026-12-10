@@ -1,6 +1,8 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from io import BytesIO
+from zipfile import ZipFile
 
 from pypdf import PdfWriter
 
@@ -18,6 +20,69 @@ def test_each_mvp_organization_has_an_official_source():
         rows = [r for r in education if r["region"] == city]
         assert len(rows) >= count
         assert all(r["id"] in sources and r["website"] for r in rows)
+
+
+def test_new_reference_release_persists_when_other_publisher_fails(tmp_path, monkeypatch):
+    from app import education_sync
+
+    bundled = tmp_path / "education.json.gz"
+    current = tmp_path / "education.current.json.gz"
+    monkeypatch.setattr(education_sync, "BUNDLED_DIRECTORY", bundled)
+    monkeypatch.setattr(education_sync, "CURRENT", current)
+    university = {"kind": "university", "id": "university:1", "year": 2025}
+    education_sync.write_snapshot(bundled, [
+        university,
+        {"kind": "college", "id": "college:1", "year": 2025},
+    ], {"university": "vpo-2025.zip", "college": "spo-2025.zip"})
+    archive_name = "data_spo_monitoring_spo_163_v20270301_csv.zip"
+    archive_url = f"https://storage.yandexcloud.net/tochno-st-catalog/Minpros/20270301/{archive_name}"
+    archive = BytesIO()
+    with ZipFile(archive, "w") as zip_file:
+        zip_file.writestr(
+            "release_orgs_info_2026.csv",
+            "year;region_name;name;id;city;link;site\n2026;Москва;Колледж;2;Москва;;https://example.org\n",
+        )
+
+    class Response:
+        def __init__(self, content):
+            self.body = content
+            self.content_length = len(content)
+            self.content = self
+
+        def raise_for_status(self):
+            pass
+
+        async def iter_chunked(self, _size):
+            yield self.body
+
+    class Client:
+        def __init__(self, **_options):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error):
+            pass
+
+        @asynccontextmanager
+        async def stream(self, url, *_args, **_options):
+            if url == education_sync.SOURCES["university"]:
+                raise TimeoutError
+            if url == education_sync.SOURCES["college"]:
+                yield Response(archive_url.encode())
+            else:
+                assert url == archive_url
+                yield Response(archive.getvalue())
+
+    monkeypatch.setattr(education_sync, "PublicHTTP", Client)
+    assert asyncio.run(education_sync.refresh_education()) == {"college": "updated", "university": "unavailable"}
+    snapshot = education_sync.read_snapshot(current)
+    assert snapshot["releases"] == {"college": archive_name, "university": "vpo-2025.zip"}
+    assert snapshot["records"][0] == university
+    assert snapshot["records"][1]["id"] == "college:2"
+    assert snapshot["records"][1]["year"] == 2026
+    assert asyncio.run(education_sync.refresh_education()) == {"college": "current", "university": "unavailable"}
 
 
 def test_conditions_from_html_preserve_source_year_and_program_variant():
@@ -45,6 +110,36 @@ def test_conditions_from_html_preserve_source_year_and_program_variant():
     assert {field["value"] for p in parsed["programs"] for field in p["attributes"] if field["kind"] == "cost"} == {"190 000", "85 000"}
     assert [row["url"] for row in parsed["links"]] == ["https://example.org/rules.pdf"]
     assert parsed["programs"][0]["url"] == url
+
+
+def test_shared_academy_website_keeps_admission_links_for_the_right_level():
+    url = "https://example.org/admission/campaign/spo-2027/"
+    html = """
+    <main>
+      <h1>Среднее профессиональное образование/2027</h1>
+      <div class="admission-date">
+        <div>Прием документов:</div>
+        <div>20 июня – 10 августа не позднее 17.00 часов</div>
+      </div>
+      <a href="/admission/campaign/spo-2028/">Приём СПО</a>
+      <a href="/admission/campaign/bachelor-2027/">Подать заявку после СПО</a>
+      <a href="/admission/rules.pdf">Правила приёма для всех уровней</a>
+    </main>
+    """
+    college = parse_html(html, url, "college")
+    assert college["year"] == 2027
+    assert any(
+        row["kind"] == "deadline" and "20 июня – 10 августа" in row["text"]
+        for row in college["facts"]
+    )
+    assert {row["url"].rsplit("/", 1)[-1] for row in college["links"] if row["document"]} == {"rules.pdf"}
+    assert [row["url"] for row in college["links"] if not row["document"]] == [
+        "https://example.org/admission/campaign/spo-2028/",
+    ]
+    university = parse_html(html, url, "university")
+    assert [row["url"] for row in university["links"] if not row["document"]] == [
+        "https://example.org/admission/campaign/bachelor-2027/",
+    ]
 
 
 def test_pdf_change_is_detected_even_without_text_layer():

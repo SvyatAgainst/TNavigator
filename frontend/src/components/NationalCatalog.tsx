@@ -124,7 +124,7 @@ export function NationalCatalog() {
       <div className="directory-meta" role="status" id="directory-results" tabIndex={-1}>
         {busy ? 'Ищем…' : result && !error ? (
           <>{result.total.toLocaleString('ru-RU')} записей
-            {result.year && <> · Выпуск мониторинга за {result.year} год</>}
+            {result.year && <> · Справочник из выпуска мониторинга {result.year} года</>}
             {result.synced_at && <> · Обновлено {fmtDate(result.synced_at)}</>}
           </>
         ) : null}

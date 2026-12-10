@@ -53,12 +53,17 @@ export function QuizQuestions({
 
 interface ResultProps {
   quizResult: QuizResult;
+  adviceAvailable: boolean;
+  loading: boolean;
+  onRequestAdvice?: () => void;
   onRestart: () => void;
   onCatalog: () => void;
   onChoose: (result: QuizResult['recommendations'][number]) => void;
 }
 
-export function QuizResults({ quizResult, onRestart, onCatalog, onChoose }: ResultProps) {
+export function QuizResults({
+  quizResult, adviceAvailable, loading, onRequestAdvice, onRestart, onCatalog, onChoose,
+}: ResultProps) {
   return (
     <>
       <button className="back" onClick={onRestart}>← Пройти ещё раз</button>
@@ -78,6 +83,19 @@ export function QuizResults({ quizResult, onRestart, onCatalog, onChoose }: Resu
           </div>
         ))}
       </div>
+      {adviceAvailable && (
+        <section className="panel block narrow" aria-label="Совет ИИ">
+          {quizResult.ai_tip ? (
+            <p role="status">{quizResult.ai_tip}</p>
+          ) : onRequestAdvice ? (
+            <button type="button" className="ghost auto" disabled={loading} onClick={onRequestAdvice}>
+              {loading ? 'Готовим совет…' : 'Получить совет ИИ'}
+            </button>
+          ) : (
+            <p className="note">Совет ИИ доступен после входа в аккаунт.</p>
+          )}
+        </section>
+      )}
       <div className="block">
         <button className="link" onClick={onCatalog}>Все направления →</button>
       </div>

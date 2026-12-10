@@ -61,7 +61,11 @@ export default function App() {
 
   const [quizStep, setQuizStep] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState<number[]>([-1, -1, -1]);
-  const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
+  const [quizOutcome, setQuizOutcome] = useState<{
+    result: QuizResult;
+    answers: number[];
+    role: ProfileData['role'];
+  } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [industryId, setIndustryId] = useState(7);
   const [catalogBack, setCatalogBack] = useState<Screen>('home');
@@ -148,8 +152,8 @@ export default function App() {
   }, [screen, restoring, user, profiles.length, goTo, error]);
 
   useEffect(() => {
-    if (screen === 'quizResult' && !quizResult) goTo('quiz', true);
-  }, [screen, quizResult, goTo]);
+    if (screen === 'quizResult' && !quizOutcome) goTo('quiz', true);
+  }, [screen, quizOutcome, goTo]);
 
   useEffect(() => {
     if (previousScreen.current === screen) return;
@@ -263,11 +267,22 @@ export default function App() {
   };
 
   const finishQuiz = () => run(async () => {
-      const res = await api.evaluateQuiz(quizAnswers, profile.role, false);
-      setQuizResult(res);
-      setProfile((p) => ({ ...p, interests: res.detected_interests, quiz_answers: quizAnswers }));
-      navigate('quizResult');
+    const result = await api.evaluateQuiz(quizAnswers, profile.role);
+    setQuizOutcome({ result, answers: quizAnswers, role: profile.role });
+    setProfile((p) => ({ ...p, interests: result.detected_interests, quiz_answers: quizAnswers }));
+    navigate('quizResult');
   });
+
+  const requestQuizAdvice = () => {
+    if (!quizOutcome) return;
+    void run(async () => {
+      const { ai_tip: advice } = await api.evaluateQuiz(quizOutcome.answers, quizOutcome.role, true);
+      if (!advice) throw new Error('ИИ пока недоступен. Попробуй ещё раз.');
+      setQuizOutcome((current) => current === quizOutcome
+        ? { ...current, result: { ...current.result, ai_tip: advice } }
+        : current);
+    });
+  };
 
   const chooseIndustry = (name: string, job?: string) => {
     setProfile((p) => ({
@@ -530,9 +545,12 @@ export default function App() {
           onFinish={finishQuiz}
         />
       )}
-      {screen === 'quizResult' && quizResult && (
+      {screen === 'quizResult' && quizOutcome && (
         <QuizResults
-          quizResult={quizResult}
+          quizResult={quizOutcome.result}
+          adviceAvailable={Boolean(meta?.llm_available)}
+          onRequestAdvice={user && !isExample ? requestQuizAdvice : undefined}
+          loading={loading}
           onRestart={startQuiz}
           onCatalog={() => openCatalog('quizResult')}
           onChoose={(rec) => {

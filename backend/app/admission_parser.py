@@ -4,7 +4,7 @@ import json
 import re
 from datetime import date
 from io import BytesIO
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 
 from .career_listings import listings_from_page
 
-PARSER_REVISION = 6
+PARSER_REVISION = 8
 YEAR = re.compile(r"\b20(?:2[0-9]|3[0-9])\b")
 PROGRAM = re.compile(r"\b\d{2}\.\d{2}\.\d{2}\b")
 CURRENCY = re.compile(r"\d[\d \u00a0]*(?:₽|руб\b|рубл)", re.I)
@@ -24,14 +24,18 @@ DAY = re.compile(
     re.I,
 )
 CONTEXT = re.compile(r"при[её]м|поступлен|абитуриент|заявк|подач|зачислен|стажир|вступитель|комплектован", re.I)
-CAMPAIGN = re.compile(r"при[её]м|набор|поступлен|учебн|учеб\s*\.|кампани|бакалавриат|специалитет|стажир", re.I)
+CAMPAIGN = re.compile(
+    r"при[её]м|набор|поступлен|учебн|учеб\s*\.|кампани|бакалавриат|специалитет|стажир|"
+    r"среднее профессиональное образование",
+    re.I,
+)
 SKIP = re.compile(
     r"списк[аи] (?:поступ|рекоменд|зачис|абитур)|приказ[ыа]? о зачислен|рейтингов|поим[её]н|"
     r"конкурсн[а-я]+ спис|личн[а-я]+ кабинет|персональн[а-я]+ данн|пользовательск[а-я]+ соглаш|"
     r"order.to.enroll|spiski|/login|/register|/auth|zachislenie/prikaz", re.I,
 )
 TAGS = (
-    ("deadline", re.compile(r"срок|дедлайн|до\s|заверша|начало|подач|заявк|принима", re.I)),
+    ("deadline", re.compile(r"срок|дедлайн|до\s|заверша|начало|подач|заявк|принима|при[её]м документов|не позднее", re.I)),
     ("cost", re.compile(r"стоимост|договор|обучен|оплат|зарплат|оклад|выплат|вознаграж", re.I)),
     ("places", re.compile(r"бюджетн[а-я]+ мест|количество мест|контрольн[а-я]+ цифр|\bКЦП\b|план при[её]ма", re.I)),
     ("exams", re.compile(r"вступительн[а-я]+ испытан|вступительн[а-я]+ экзамен|минимальн[а-я]+ балл|(?:^|\W)ЕГЭ(?:\W|$)|(?:^|\W)ОГЭ(?:\W|$)|этап[ыа]? отбор|собеседован", re.I)),
@@ -58,6 +62,23 @@ SECTION = re.compile(
     r"стажир|стаж[её]р|/vacanc|/abitur|/admission|/admissions|/entrant|/priem|/abit(?:/|$)|/sveden/(?:education|paid_edu)|internship",
     re.I,
 )
+COLLEGE_LEVEL = re.compile(r"\b(?:spo|спо)\b|средн\w+ профессиональн\w+ образован", re.I)
+UNIVERSITY_LEVEL = re.compile(
+    r"\b(?:bachelor|bakalavriat|specialitet|magistratura|aspirantura|assis)\b|"
+    r"бакалавриат|специалитет|магистратур|аспирантур|ассистентур",
+    re.I,
+)
+
+
+def matches_education_level(kind, url, title=""):
+    if kind not in {"college", "university"}:
+        return True
+    for label in (unquote(urlsplit(url).path).replace("_", " "), title):
+        college = bool(COLLEGE_LEVEL.search(label))
+        university = bool(UNIVERSITY_LEVEL.search(label))
+        if college or university:
+            return college if kind == "college" else university
+    return True
 
 
 def clean(text):
@@ -159,7 +180,10 @@ def _links(soup, url, kind):
             continue
         description = clean(tag.get_text(" ", strip=True))
         label = f"{description} {target}"
-        if len(label) > 800 or SKIP.search(label) or EXAM_MATERIAL.search(label):
+        if (
+            len(label) > 800 or SKIP.search(label) or EXAM_MATERIAL.search(label)
+            or not matches_education_level(kind, target, description)
+        ):
             continue
         path = urlsplit(target).path.lower()
         document = bool(re.search(r"\.(pdf|docx?|xlsx?)$", path) or "/mirror/pubs/share/" in path)
@@ -264,6 +288,8 @@ def parse_html(body, url, kind, explicit=False):
     blocks, programs = _table_records(inside, url, year, kind, relevant)
     seen_codes = {(item["code"], item["title"]) for item in programs.values()}
     if relevant:
+        if kind in {"college", "university"}:
+            blocks.extend(clean(block.get_text(" ", strip=True)) for block in inside.select(".admission-date"))
         blocks.extend(clean(el.get_text(" ", strip=True)) for el in inside.select("p, li, dd, h2, h3, h4"))
         blocks.extend(clean(el.get_text(" ", strip=True)) for el in inside.select("div") if not el.select_one("div, p, ul, table"))
         if kind != "career":

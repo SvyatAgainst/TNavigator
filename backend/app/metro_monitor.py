@@ -11,7 +11,7 @@ from protego import Protego
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from .admission_parser import PARSER_REVISION, fingerprint, parse_document, parse_html
+from .admission_parser import PARSER_REVISION, fingerprint, matches_education_level, parse_document, parse_html
 from .config import LOCAL_DNS_PROXY_SUBNET, METRO_CHECK_INTERVAL_SECONDS, METRO_DIRECT_HOSTS, METRO_DIRECT_PROXY_URL
 from .database import SessionLocal
 from .directory import education_rows
@@ -123,6 +123,8 @@ class Scan:
     async def fetch(self, url, label="", document=False, explicit=False, reference=False):
         if url in self.visited:
             return
+        if not reference and not matches_education_level(self.source.kind, url, label):
+            return
         if not await self.reader.allowed_url(url, self.domains):
             self.issues[url] = "address"
             return
@@ -162,6 +164,8 @@ class Scan:
             logger.debug("%s: %r", url, error)
             self.failures.add(url)
             self.issues[url] = _failure(error)
+            return
+        if not reference and not matches_education_level(self.source.kind, actual, parsed["title"]):
             return
         self.current[url] = {
             **parsed, "requested": url, "checked_at": iso(utc_now()), "parser_revision": PARSER_REVISION,

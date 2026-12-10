@@ -13,7 +13,7 @@ import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, load_only
 
-from .admission_parser import PROGRAM, program_code
+from .admission_parser import PROGRAM, matches_education_level, program_code
 from .database import get_db
 from .import_directory import SOURCES, public_url, read_snapshot
 from .education_sync import snapshot_path
@@ -302,6 +302,8 @@ def source_conditions(source_id: str, db: Session = Depends(get_db)):
         if page.get("reference"):
             sources_seen.append({"url": page["url"], "checked_at": page["checked_at"]})
             continue
+        if not matches_education_level(source.kind, page["url"], page["title"]):
+            continue
         if page["relevant"]:
             pages.setdefault(page["url"], {
                 "url": page["url"], "title": page["title"], "year": page["year"], "checked_at": page["checked_at"],
@@ -324,7 +326,7 @@ def source_conditions(source_id: str, db: Session = Depends(get_db)):
         if page["kind"] == "document":
             documents[page["url"]] = pages[page["url"]]
         for link in page["links"]:
-            if link["document"]:
+            if link["document"] and matches_education_level(source.kind, link["url"], link["label"]):
                 documents.setdefault(link["url"], {
                     "url": link["url"], "title": link["label"], "year": None, "checked_at": None,
                 })
@@ -336,7 +338,10 @@ def source_conditions(source_id: str, db: Session = Depends(get_db)):
         **_source_card(source, check), "facts": list(facts.values())[:150],
         "programs": sorted(programs, key=lambda row: (row["code"], normalize(row["title"]))),
         "documents": list(documents.values())[:100], "pages": list(pages.values())[:12],
-        "changes": check.changes if check else [],
+        "changes": [
+            change for change in (check.changes if check else [])
+            if matches_education_level(source.kind, change["url"], change["title"])
+        ],
         "references": sources_seen, "issues": issue.details if issue else [],
     }
 
@@ -457,7 +462,9 @@ def search(
         ids = [row["id"] for row in items if row["region"] in METROS and (not region or row["region"] == region)]
         for check in db.query(MetroSourceCheck).filter(MetroSourceCheck.source_id.in_(ids)):
             code_matches[check.source_id] = " ".join(
-                f"{prog['code']} {prog['title']}" for page in check.pages for prog in page["programs"]
+                f"{prog['code']} {prog['title']}" for page in check.pages
+                if matches_education_level(kind, page["url"], page["title"])
+                for prog in page["programs"]
             )
     matching = []
     for item in items:

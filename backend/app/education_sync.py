@@ -24,12 +24,12 @@ def snapshot_path() -> Path:
     return CURRENT if CURRENT.exists() else BUNDLED_DIRECTORY
 
 
-async def refresh_education():
+async def refresh_education() -> dict[str, str]:
     path = snapshot_path()
     snapshot = read_snapshot(path) if path.exists() else {"releases": {}, "records": []}
     releases = snapshot["releases"]
     records = snapshot["records"]
-    dirty = False
+    outcomes = {}
 
     async with PublicHTTP(proxy_subnet=LOCAL_DNS_PROXY_SUBNET) as client:
         for kind, landing in SOURCES.items():
@@ -45,6 +45,7 @@ async def refresh_education():
                 url = max(urls, key=lambda value: value.split("/")[-2])
                 filename = Path(urlsplit(url).path).name
                 if filename == releases.get(kind):
+                    outcomes[kind] = "current"
                     continue
 
                 with TemporaryDirectory(prefix="tnav-education-") as directory:
@@ -67,10 +68,13 @@ async def refresh_education():
                     raise ValueError(f"Possible incomplete or outdated {kind} release")
                 records = [entry for entry in records if entry["kind"] != kind] + updated
                 releases[kind] = filename
-                dirty = True
+                outcomes[kind] = "updated"
             except (aiohttp.ClientError, SourceUnavailable, TimeoutError) as error:
+                outcomes[kind] = "unavailable"
                 logger.warning("Education source unavailable for %s (%s)", kind, type(error).__name__)
             except Exception:
+                outcomes[kind] = "unavailable"
                 logger.warning("Education directory refresh failed for %s", kind, exc_info=True)
-    if dirty:
+    if "updated" in outcomes.values():
         write_snapshot(CURRENT, records, releases)
+    return outcomes

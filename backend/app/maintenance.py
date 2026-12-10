@@ -7,7 +7,6 @@ import json
 import logging
 import sys
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from random import uniform
 from time import monotonic
@@ -95,10 +94,8 @@ def initialize_database():
 
 async def refresh_sources():
     from .agent import run_monitoring_agent
-    from .education_sync import refresh_education
 
     failures = 0
-    next_education_refresh = datetime.min
     while True:
         started = monotonic()
         try:
@@ -111,17 +108,31 @@ async def refresh_sources():
                         )]
                         if ids:
                             await run_monitoring_agent(db, ids, use_llm=False)
-            now = datetime.now(UTC).replace(tzinfo=None)
-            if now >= next_education_refresh:
-                await refresh_education()
-                next_education_refresh = now + timedelta(days=1)
-            logger.info("Program and reference refresh completed in %.2fs", monotonic() - started)
+            logger.info("Program refresh completed in %.2fs", monotonic() - started)
             failures = 0
         except Exception:
             failures += 1
             logger.exception("Catalog job failed (%s consecutive failures)", failures)
         delay = min(MONITOR_INTERVAL_SECONDS, 30 * 2 ** min(failures - 1, 8)) if failures else MONITOR_INTERVAL_SECONDS
         await asyncio.sleep(delay + uniform(0, min(delay * .15, 60)))
+
+
+async def sync_reference_directory():
+    from .education_sync import refresh_education
+
+    with database_lock("education", 206) as acquired:
+        return await refresh_education() if acquired else {}
+
+
+async def refresh_reference_directory():
+    while True:
+        outcomes = {}
+        try:
+            outcomes = await sync_reference_directory()
+            logger.info("Education directory refresh: %s", outcomes or "already running")
+        except Exception:
+            logger.exception("Education directory refresh failed")
+        await asyncio.sleep(86400 if outcomes and "unavailable" not in outcomes.values() else 900)
 
 
 async def sync_vacancy_feeds(*, region=None):
@@ -167,7 +178,7 @@ async def worker():
             return
         jobs = []
         if MONITOR_INTERVAL_SECONDS:
-            jobs.extend((refresh_sources(), refresh_vacancies()))
+            jobs.extend((refresh_sources(), refresh_reference_directory(), refresh_vacancies()))
         if METRO_CHECK_INTERVAL_SECONDS:
             jobs.append(refresh_metro())
         await asyncio.gather(*jobs)
@@ -197,7 +208,7 @@ async def benchmark():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("job", choices=("prepare", "worker", "internships", "benchmark"))
+    parser.add_argument("job", choices=("prepare", "worker", "education", "internships", "benchmark"))
     parser.add_argument("--scope", choices=("national", "metros"), help="Limit internship synchronization")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
@@ -207,6 +218,14 @@ def main():
     elif args.job == "worker":
         initialize_database()
         asyncio.run(worker())
+    elif args.job == "education":
+        outcomes = asyncio.run(sync_reference_directory())
+        if not outcomes:
+            parser.error("Education directory synchronization is already running")
+        for kind, status in outcomes.items():
+            print(f"{kind}: {status}")
+        if "unavailable" in outcomes.values():
+            raise SystemExit(1)
     elif args.job == "internships":
         initialize_database()
 

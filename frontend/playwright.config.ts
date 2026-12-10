@@ -17,6 +17,7 @@ export default defineConfig({
       cwd: '../backend',
       env: {
         APP_ENV: 'test',
+        LLM_ENABLED: 'false',
         DEMO_ENABLED: 'true',
         DATABASE_URL: `sqlite:///${database}`,
       },
