@@ -38,7 +38,13 @@ DEMO_SLUGS = {"college-moscow-commercial", "vuz-commercial-partner"}
 def catalog_education_rows(db) -> list[dict]:
     """Справочник «Если быть точным» плюс импортированный реестр аккредитаций."""
     rows = list(education_rows())
-    reference_hosts = {host_key(row.get("website") or "") for row in rows} - {""}
+    host_counts: dict[str, int] = {}
+    for row in rows:
+        host = host_key(row.get("website") or "")
+        if host:
+            host_counts[host] = host_counts.get(host, 0) + 1
+    # Общий портал (bus.gov.ru) не доказывает, что организация уже есть в справочнике.
+    reference_hosts = {host for host, count in host_counts.items() if count == 1}
     seen = {f"{normalize(row['title'])}|{row['region']}" for row in rows}
     for row in registry_catalog_rows(db):
         # Организация с тем же сайтом или названием уже есть в справочнике.

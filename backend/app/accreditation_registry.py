@@ -204,8 +204,9 @@ def iter_organizations(path: Path):
         element.clear()
 
 
-def import_file(path: Path) -> int:
+def import_file(path: Path | None = None) -> int:
     """Импортирует XML в БД. Отсутствующие в новой выгрузке организации гасятся."""
+    path = path or xml_path()
     seen: dict[str, date | None] = {}
     count = 0
     with SessionLocal() as db:
@@ -222,6 +223,7 @@ def import_file(path: Path) -> int:
             if target is None:
                 target = AccreditationOrganization(id=row["id"])
                 db.add(target)
+                existing[row["id"]] = target
             for key, value in row.items():
                 if key != "id":
                     setattr(target, key, value)
