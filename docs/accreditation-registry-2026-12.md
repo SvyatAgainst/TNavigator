@@ -193,16 +193,21 @@ print(r.import_file())              # импорт уже скачанного X
 
 ## 8. Экспорт активных организаций в JSON
 
+Работает **без базы данных**: читает уже скачанный XML реестра и пишет JSON.
+
 ```bash
 cd backend
-.venv/bin/python -m Services.export_accreditations
-# или
 .venv/bin/python Services/export_accreditations.py
 ```
 
-Результат: `doc/Data/accreditations.json` (корень репозитория), массив объектов только с `actual=true`. Сохраняются все поля таблицы: `id`, названия, регион, адрес, сайт, email, телефон, ОГРН/ИНН/КПП, признак филиала, `head_org_id`, `programs`, `certificate_id`, `certificate_date`, `actual`, `updated_at`; даты — ISO 8601. Порядок — по названию, запись атомарная.
+- источник: `backend/data/accreditation/raoo.xml`; если XML нет, но есть ZIP — распакует его;
+- только сертификаты со статусом «Действующее» и программами СПО с сайтом;
+- дубли организаций схлопываются по `Id`, остаётся сертификат с более поздней датой;
+- результат: `doc/Data/accreditations.json` (корень репозитория), массив объектов, даты ISO 8601, сортировка по названию, атомарная запись;
+- поля: `id`, `title`, `short_title`, `region`, `address`, `website`, `email`, `phone`, `ogrn`, `inn`, `kpp`, `is_branch`, `head_org_id`, `programs`, `certificate_id`, `certificate_date`;
+- ~3.4 тыс. организаций, ~13 МБ, разбор XML ~2 минуты.
 
-Путь переопределяется переменной `ACCREDITATION_EXPORT_PATH`. Файл не коммитится (генерируемый, в `.gitignore`).
+Путь переопределяется переменной `ACCREDITATION_EXPORT_PATH`. Файл не коммитится (в `.gitignore`).
 
 ## 9. Проверка
 

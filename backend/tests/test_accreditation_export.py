@@ -1,35 +1,54 @@
 import json
-from datetime import date
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from Services.export_accreditations import export_xml
 
-from Services.export_accreditations import export_json
-from app.database import Base
-from app.models import AccreditationOrganization
+XML = """<?xml version="1.0" encoding="utf-8"?>
+<OpenData><Certificates>
+  <Certificate>
+    <Id>cert-old</Id><StatusName>Действующее</StatusName><IssueDate>2020-01-05 00:00:00+03</IssueDate>
+    <ActualEducationOrganization>
+      <Id>org-1</Id><FullName>Старое название</FullName><ShortName>Старое</ShortName>
+      <RegionName>Свердловская область</RegionName><WebSite>https://one.example/</WebSite>
+      <OGRN>1026600000000</OGRN><INN>6600000000</INN>
+    </ActualEducationOrganization>
+    <Supplements><Supplement><EducationalProgram>
+      <EduLevelName>Среднее профессиональное образование</EduLevelName>
+      <ProgrammName>Программирование</ProgrammName><ProgrammCode>09.02.07</ProgrammCode>
+    </EducationalProgram></Supplement></Supplements>
+  </Certificate>
+  <Certificate>
+    <Id>cert-new</Id><StatusName>Действующее</StatusName><IssueDate>2023-11-10 00:00:00+03</IssueDate>
+    <ActualEducationOrganization>
+      <Id>org-1</Id><FullName>Новое название</FullName><ShortName>Новое</ShortName>
+      <RegionName>Свердловская область</RegionName><WebSite>https://one.example/</WebSite>
+    </ActualEducationOrganization>
+    <Supplements><Supplement><EducationalProgram>
+      <EduLevelName>Среднее профессиональное образование</EduLevelName>
+      <ProgrammName>Программирование</ProgrammName><ProgrammCode>09.02.07</ProgrammCode>
+    </EducationalProgram></Supplement></Supplements>
+  </Certificate>
+  <Certificate>
+    <Id>cert-closed</Id><StatusName>Недействующее</StatusName><IssueDate>2019-01-01 00:00:00+03</IssueDate>
+    <ActualEducationOrganization>
+      <Id>org-2</Id><FullName>Закрытый колледж</FullName>
+      <RegionName>Москва</RegionName><WebSite>https://closed.example/</WebSite>
+    </ActualEducationOrganization>
+  </Certificate>
+</Certificates></OpenData>
+"""
 
-def test_export_only_active_with_all_fields(tmp_path):
-    engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        db.add(AccreditationOrganization(
-            id="active-1", title="Активный техникум", short_title="АТ", region="Свердловская область",
-            address="ул. Ленина, 1", website="https://active.example/", email="a@example.ru",
-            phone="+7 343 000-00-00", ogrn="1026600000000", inn="6600000000", kpp="660001001",
-            is_branch=False, head_org_id=None,
-            programs=[{"name": "Программирование", "code": "09.02.07", "level": "СПО"}],
-            certificate_id="cert-1", certificate_date=date(2023, 11, 10), actual=True,
-        ))
-        db.add(AccreditationOrganization(id="inactive-1", title="Закрытый колледж", website="https://closed.example/", actual=False))
-        db.commit()
-        target = tmp_path / "Data" / "accreditations.json"
-        path, count = export_json(db, target)
+def test_export_reads_xml_without_database(tmp_path):
+    source = tmp_path / "raoo.xml"
+    source.write_text(XML, encoding="utf-8")
+    target = tmp_path / "Data" / "accreditations.json"
+    path, count = export_xml(source, target)
 
     assert path == target and count == 1
     rows = json.loads(target.read_text(encoding="utf-8"))
     assert len(rows) == 1
     row = rows[0]
-    assert row["id"] == "active-1"
+    assert row["id"] == "org-1"
+    assert row["title"] == "Новое название"
     assert row["certificate_date"] == "2023-11-10"
     assert row["programs"][0]["code"] == "09.02.07"
-    assert {"ogrn", "inn", "kpp", "email", "phone", "address", "actual"} <= row.keys()
+    assert {"ogrn", "inn", "region", "website", "address", "phone"} <= row.keys()
