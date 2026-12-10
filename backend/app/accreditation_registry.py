@@ -13,7 +13,6 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
-import aiohttp
 from defusedxml import ElementTree as ET
 
 from .config import BASE_DIR, LOCAL_DNS_PROXY_SUBNET
@@ -273,9 +272,8 @@ async def download(target: Path | None = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_suffix(".part")
     size = 0
-    timeout = aiohttp.ClientTimeout(total=3600, connect=30, sock_read=300)
-    async with PublicHTTP(proxy_subnet=LOCAL_DNS_PROXY_SUBNET) as client, client.stream(
-        URL, HOSTS, https_only=True, timeout=timeout,
+    async with PublicHTTP(proxy_subnet=LOCAL_DNS_PROXY_SUBNET, read_timeout=300) as client, client.stream(
+        URL, HOSTS, https_only=True, timeout=3600,
     ) as response:
         response.raise_for_status()
         with temp.open("wb") as sink:
