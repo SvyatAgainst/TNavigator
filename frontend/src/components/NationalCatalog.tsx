@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink } from './ExternalLink';
 import { api } from '../api';
-import { AdmissionConditions, CitySourceList, monitorText } from './AdmissionConditions';
-import { fmtDate, sourceLabel, TYPE_LABEL } from '../format';
+import { CitySourceList } from './AdmissionConditions';
+import { fmtDate } from '../format';
 import type { CityCoverage, DirectoryKind, DirectoryResult } from '../types';
 
 const TABS: [DirectoryKind, string][] = [
@@ -144,21 +144,7 @@ export function NationalCatalog() {
       {!error && <ul className="directory-list" aria-busy={busy}>
         {result?.items.map((item) => (
           <li key={item.id}>
-            <div className="stack">
-              <strong>{item.title}</strong>
-              <span className="meta">
-                {[item.institution, item.city, item.region, item.type && TYPE_LABEL[item.type], item.salary].filter(Boolean).join(' · ')}
-              </span>
-              {item.source_state && <span className="meta">{sourceLabel(item)}</span>}
-              {item.monitor && <span className="meta">{monitorText(item.monitor)}</span>}
-              {education && item.monitor && item.monitor.state !== 'no_site' && <AdmissionConditions sourceId={item.id} />}
-              {item.valid_until && <span className="meta">Приём заявок до {fmtDate(item.valid_until)}</span>}
-              {item.eligibility && <span className="meta">{item.eligibility}</span>}
-              {item.publisher && item.publisher !== item.institution && <span className="meta">{item.publisher}</span>}
-              {item.program_scope && <span className="meta">Набор открыт по программе · город уточняй в заявке</span>}
-              {item.from_employer && !item.program_scope && !item.valid_until && <span className="meta">Срок отклика уточняй на сайте работодателя</span>}
-              {item.modified_at && <span className="meta">Обновлено работодателем {fmtDate(item.modified_at)}</span>}
-            </div>
+            <strong>{item.title}</strong>
             <div className="directory-links">
               <ExternalLink href={item.source_url} aria-label={`Источник — ${item.title}`}>Источник ↗</ExternalLink>
               {item.website && <ExternalLink href={item.website} aria-label={`Сайт организации — ${item.title}`}>Сайт ↗</ExternalLink>}

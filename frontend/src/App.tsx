@@ -394,12 +394,13 @@ export default function App() {
         </button>
         <nav className="main-nav" aria-label="Основная навигация">
           <button onClick={() => navigate('directory')} aria-current={screen === 'directory' ? 'page' : undefined}>Каталог</button>
-          <a className="nav-compare" href="/compare-plans.html">Сравнить планы</a>
-          {screen === 'home' && <>
-            <button className="home-anchor" onClick={() => scrollTo('how')}>Как это работает</button>
-            <button className="home-anchor" onClick={() => scrollTo('faq')}>Вопросы</button>
-          </>}
-          {hasProfile && <button onClick={openExistingPlan}>{isParent ? 'Кабинет' : 'Мой план'}</button>}
+          {screen === 'home' && <button className="home-anchor" onClick={() => scrollTo('faq')}>Вопросы</button>}
+          {hasProfile && (
+            <button
+              aria-current={screen === (isParent ? 'parent' : 'dashboard') ? 'page' : undefined}
+              onClick={openExistingPlan}
+            >{isParent ? 'Кабинет' : 'Мой план'}</button>
+          )}
         </nav>
         <div className="row">
           {user ? <button className="small" disabled={loading} onClick={logout}>{isExample ? 'Закрыть пример' : 'Выйти'}</button> : (
@@ -447,25 +448,6 @@ export default function App() {
                   <span className="arrow" aria-hidden="true">→</span>
                 </button>
               ))}
-            </div>
-          </section>
-
-          <section id="how" className="block home-guide">
-            <div>
-              <h2>Как это работает</h2>
-              <ol className="how-list">
-                <li>Выбери цель и укажи условия</li>
-                <li>Сравни подходящие варианты</li>
-                <li>Собери план и отмечай шаги</li>
-              </ol>
-            </div>
-            <div className="test-banner warm">
-              <div>
-                <h3>Пока не знаешь, кем стать?</h3>
-                <p>Три вопроса помогут выбрать направление.</p>
-                <button className="btn auto" onClick={startQuiz}>Пройти тест</button>
-              </div>
-              <img src="/assets/compass.jpg" alt="" loading="lazy" />
             </div>
           </section>
 

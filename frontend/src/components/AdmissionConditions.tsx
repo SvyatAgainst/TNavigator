@@ -187,11 +187,8 @@ export function CitySourceList({ items }: { items: CitySource[] }) {
     <ul className="monitored-sites">
       {items.map((entry) => (
         <li key={entry.id}>
-          <div className="line">
-            <ExternalLink href={entry.url}>{entry.title} ↗</ExternalLink>
-            <span className="meta">{monitorText(entry.monitor)}</span>
-          </div>
-          <AdmissionConditions sourceId={entry.id} />
+          <strong>{entry.title}</strong>
+          <ExternalLink className="source-open" href={entry.url} aria-label={`Сайт — ${entry.title}`}>Сайт ↗</ExternalLink>
         </li>
       ))}
     </ul>
