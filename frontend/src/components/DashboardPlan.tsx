@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Bundle } from '../app/profileBundle';
 import { ExternalLink } from './ExternalLink';
+import { Toast } from './Toast';
 import { api } from '../api';
 import { fmtDate, fmtRub, fmtShort, parseChanges, sourceLabel, TYPE_LABEL } from '../format';
 import type {
@@ -42,6 +43,7 @@ export function DashboardPlan({
   const [error, setError] = useState('');
   const [showAll, setShowAll] = useState(false);
   const [shareCode, setShareCode] = useState('');
+  const [hiddenAlert, setHiddenAlert] = useState<string | null>(null);
   const selectedIds = selection.filter((id) => evaluation.recommended.some((p) => p.id === id));
   const shown = showAll ? evaluation.recommended : evaluation.recommended.filter((p, index) => index < 3 || selectedIds.includes(p.id));
 
@@ -157,8 +159,27 @@ export function DashboardPlan({
 
   const changes = parseChanges(plan?.alert_message);
 
+  // Подтверждения пересчёта («план пересчитан», «достижение учтено») показываем всплывающей
+  // подсказкой: они информационные и не должны занимать место в плане. Риск по срокам и
+  // просьбу «проверь цели» оставляем на странице — там кнопки разгрузки и постоянный статус.
+  const alertKey = plan ? `${plan.id}|${plan.alert_title ?? ''}|${plan.alert_message ?? ''}` : '';
+  const hasAlert = !!plan && !!(plan.alert_title || plan.status === 'overload');
+  const pageAlert = hasAlert && (plan!.status === 'overload' || plan!.status === 'needs_review');
+  const toastAlert = hasAlert && !pageAlert && !!plan!.alert_title && hiddenAlert !== alertKey;
+  const closeAlert = useCallback(() => setHiddenAlert(alertKey), [alertKey]);
+
   return (
     <div>
+      <div className="toast-region" role="status" aria-live="polite">
+        {toastAlert && (
+          <Toast
+            title={plan!.alert_title!}
+            message={plan!.alert_message}
+            changes={changes}
+            onClose={closeAlert}
+          />
+        )}
+      </div>
       {onBack && <button className="back" onClick={onBack}>← Кабинет родителя</button>}
       <h1>{tab === 'compare' ? 'Твои варианты' : tab === 'portfolio' ? 'Достижения' : 'Мой план'}</h1>
       <p className="desc">
@@ -169,21 +190,21 @@ export function DashboardPlan({
       {error && <p className="alert bad" role="alert">{error}</p>}
       {isExample && <p className="note" style={{ marginBottom: 14 }}>Пример маршрута</p>}
 
-      {/* Алерт агента / перегрузки — единственный «громкий» элемент экрана */}
-      {plan && (plan.alert_title || plan.status === 'overload') && (
-        <div className={`alert ${plan.status === 'overload' ? 'bad' : ''}`} style={{ marginBottom: 28 }}>
-          <strong>{plan.alert_title || 'Не успеваем к дедлайну'}</strong>
+      {/* Риск по срокам и просьба сверить цели — единственный «громкий» элемент на странице */}
+      {pageAlert && (
+        <div className={`alert ${plan!.status === 'overload' ? 'bad' : ''}`} style={{ marginBottom: 28 }}>
+          <strong>{plan!.alert_title || 'Не успеваем к дедлайну'}</strong>
           {changes.length > 0 ? (
             <>
               <ul>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
               <span className="note">Выполненные шаги сохранены.</span>
             </>
           ) : (
-            plan.alert_message && <span>{plan.alert_message}</span>
+            plan!.alert_message && <span>{plan!.alert_message}</span>
           )}
-          {plan.overload_options.length > 0 && (
+          {plan!.overload_options.length > 0 && (
             <div className="row" style={{ gap: 8 }}>
-              {plan.overload_options.map((o) => (
+              {plan!.overload_options.map((o) => (
                 <button key={o.id} className="ghost" disabled={busy} onClick={() => overloadAction(o)}>{o.label}</button>
               ))}
             </div>

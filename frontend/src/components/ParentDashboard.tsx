@@ -96,7 +96,7 @@ export function ParentDashboard({
         </div>
         <div className="stat">
           <span className="meta">Нагрузка</span>
-          <span className="big">{hours} ч<span className="meta" style={{ fontSize: 16 }}> / нед</span></span>
+          <span className="big">{hours} ч<span className="meta" style={{ fontSize: 18 }}> / нед</span></span>
           <span className={`meta ${load.cls}`}><span className={`light ${load.cls}`} />{load.text}</span>
           {hours > 8 && plan && (
             <button className="link" disabled={busy} onClick={() => run(() => onSoftenPace(Math.min(hours, 6)))}>

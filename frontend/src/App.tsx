@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, SESSION_EXPIRED } from './api';
 import { useNavigation, type Screen } from './app/navigation';
 import { useProfileBundle } from './app/profileBundle';
+import { useTextReveal } from './app/reveal';
 import { QuizQuestions, QuizResults } from './components/QuizFlow';
 import { AuthScreen } from './components/AuthScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -36,14 +37,8 @@ const DEFAULT_PROFILE: ProfileData = {
   quiz_answers: [],
 };
 
-const PRESETS: { key: PresetKey; title: string; sub: string }[] = [
-  { key: 'spo_combo', title: 'Студент ИТ-колледжа', sub: 'Вуз по внутренним испытаниям + стажировка Т-Банка' },
-  { key: 'school_it', title: 'Школьник 9 класса', sub: 'ИТ-колледж на бюджет или курсы' },
-  { key: 'parent_view', title: 'Родитель', sub: 'Стоимость, шансы на бюджет и нагрузка' },
-];
-
 const FAQ = [
-  ['Нужна ли регистрация?', 'Нет. Выбери роль или открой пример — план и сравнение вариантов доступны сразу. Аккаунт нужен, только чтобы сохранить прогресс.'],
+  ['Нужна ли регистрация?', 'Нет. Выбери роль и укажи условия — план и сравнение вариантов доступны сразу. Аккаунт нужен, только чтобы сохранить прогресс.'],
   ['Откуда данные о вузах и сроках?', 'У каждой записи есть источник. Если условия удалось сверить, показываем дату проверки. Изменения подтверждённых правил учитываются в плане.'],
   ['Что будет с выполненными шагами, если план изменится?', 'Они сохранятся. Меняешь время, цели или вуз меняет правила — план пересобирается, а сделанное остаётся сделанным.'],
   ['Куда уходят мои данные?', 'Отдельные оценки остаются в браузере. В профиль передаётся только средний балл. Подбор и пересчёт работают без ИИ.'],
@@ -51,6 +46,7 @@ const FAQ = [
 
 export default function App() {
   const { screen, navigate: goTo } = useNavigation();
+  useTextReveal('content');
   const previousScreen = useRef(screen);
   const [meta, setMeta] = useState<CatalogMeta | null>(null);
   const [user, setUser] = useState<UserInfo | null>(null);
@@ -61,11 +57,7 @@ export default function App() {
 
   const [quizStep, setQuizStep] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState<number[]>([-1, -1, -1]);
-  const [quizOutcome, setQuizOutcome] = useState<{
-    result: QuizResult;
-    answers: number[];
-    role: ProfileData['role'];
-  } | null>(null);
+  const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [industryId, setIndustryId] = useState(7);
   const [catalogBack, setCatalogBack] = useState<Screen>('home');
@@ -152,8 +144,8 @@ export default function App() {
   }, [screen, restoring, user, profiles.length, goTo, error]);
 
   useEffect(() => {
-    if (screen === 'quizResult' && !quizOutcome) goTo('quiz', true);
-  }, [screen, quizOutcome, goTo]);
+    if (screen === 'quizResult' && !quizResult) goTo('quiz', true);
+  }, [screen, quizResult, goTo]);
 
   useEffect(() => {
     if (previousScreen.current === screen) return;
@@ -193,7 +185,10 @@ export default function App() {
     finally { setLoading(false); }
   };
 
-  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  const scrollTo = (id: string) => {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+  };
 
   const isParent = parentFlow || user?.role === 'parent';
   const hasProfile = profiles.length > 0;
@@ -267,22 +262,11 @@ export default function App() {
   };
 
   const finishQuiz = () => run(async () => {
-    const result = await api.evaluateQuiz(quizAnswers, profile.role);
-    setQuizOutcome({ result, answers: quizAnswers, role: profile.role });
-    setProfile((p) => ({ ...p, interests: result.detected_interests, quiz_answers: quizAnswers }));
-    navigate('quizResult');
+      const res = await api.evaluateQuiz(quizAnswers, profile.role, false);
+      setQuizResult(res);
+      setProfile((p) => ({ ...p, interests: res.detected_interests, quiz_answers: quizAnswers }));
+      navigate('quizResult');
   });
-
-  const requestQuizAdvice = () => {
-    if (!quizOutcome) return;
-    void run(async () => {
-      const { ai_tip: advice } = await api.evaluateQuiz(quizOutcome.answers, quizOutcome.role, true);
-      if (!advice) throw new Error('ИИ пока недоступен. Попробуй ещё раз.');
-      setQuizOutcome((current) => current === quizOutcome
-        ? { ...current, result: { ...current.result, ai_tip: advice } }
-        : current);
-    });
-  };
 
   const chooseIndustry = (name: string, job?: string) => {
     setProfile((p) => ({
@@ -410,7 +394,13 @@ export default function App() {
         </button>
         <nav className="main-nav" aria-label="Основная навигация">
           <button onClick={() => navigate('directory')} aria-current={screen === 'directory' ? 'page' : undefined}>Каталог</button>
-          {hasProfile && <button onClick={openExistingPlan}>{isParent ? 'Кабинет' : 'Мой план'}</button>}
+          {screen === 'home' && <button className="home-anchor" onClick={() => scrollTo('faq')}>Вопросы</button>}
+          {hasProfile && (
+            <button
+              aria-current={screen === (isParent ? 'parent' : 'dashboard') ? 'page' : undefined}
+              onClick={openExistingPlan}
+            >{isParent ? 'Кабинет' : 'Мой план'}</button>
+          )}
         </nav>
         <div className="row">
           {user ? <button className="small" disabled={loading} onClick={logout}>{isExample ? 'Закрыть пример' : 'Выйти'}</button> : (
@@ -453,41 +443,13 @@ export default function App() {
                 ['parent', 'Родитель', 'Сравнить расходы и сроки'],
               ] as const).map(([role, title, description]) => (
                 <button key={role} className="role" disabled={loading} onClick={() => selectRole(role)}>
-                  <span><strong>{title}</strong><span className="meta">{description}</span></span>
+                  <img src={`/assets/${role === 'spo' ? 'student' : role}.jpg`} alt="" />
+                  <span className="role-copy"><strong>{title}</strong><span className="meta">{description}</span></span>
                   <span className="arrow" aria-hidden="true">→</span>
                 </button>
               ))}
             </div>
           </section>
-
-          <section className="block home-guide">
-            <div>
-              <h2>Как это работает</h2>
-              <ol className="how-list">
-                <li>Выбери цель и укажи условия</li>
-                <li>Сравни подходящие варианты</li>
-                <li>Собери план и отмечай шаги</li>
-              </ol>
-            </div>
-            <div className="panel warm">
-              <h3>Пока не знаешь, кем стать?</h3>
-              <p>Три вопроса помогут выбрать направление.</p>
-              <button className="btn auto" onClick={startQuiz}>Пройти тест</button>
-            </div>
-          </section>
-
-          {meta?.demo_enabled && <section className="block">
-            <h2>Посмотреть пример</h2>
-            <p className="section-note">Готовые маршруты без регистрации</p>
-            <div className="example-list">
-              {PRESETS.map((preset) => (
-                <button key={preset.key} disabled={loading} onClick={() => loadPreset(preset.key)}>
-                  <span><strong>{preset.title}</strong><span className="meta">{preset.sub}</span></span>
-                  <span className="arrow" aria-hidden="true">→</span>
-                </button>
-              ))}
-            </div>
-          </section>}
 
           <section id="faq" className="block faq">
             <h2>Частые вопросы</h2>
@@ -504,36 +466,42 @@ export default function App() {
       {screen === 'directory' && <ErrorBoundary><NationalCatalog /></ErrorBoundary>}
 
       {screen === 'school' && (
-        <section className="narrow">
-          <button className="back" onClick={() => navigate('home')}>← На главную</button>
-          <h1>Знаешь, кем хочешь стать?</h1>
-          <div className="options">
-            <button className="role" onClick={() => openCatalog('school')}>
-              <span><strong>Уже знаю</strong><span className="meta">Найти профессию или направление</span></span><span aria-hidden="true">→</span>
-            </button>
-            <button className="role" onClick={startQuiz}>
-              <span><strong>Пока выбираю</strong><span className="meta">Ответить на три вопроса об интересах</span></span><span aria-hidden="true">→</span>
-            </button>
+        <section className="choice-layout">
+          <div className="narrow">
+            <button className="back" onClick={() => navigate('home')}>← На главную</button>
+            <h1>Знаешь, кем хочешь стать?</h1>
+            <div className="options">
+              <button className="role" onClick={() => openCatalog('school')}>
+                <span><strong>Уже знаю</strong><span className="meta">Найти профессию или направление</span></span><span aria-hidden="true">→</span>
+              </button>
+              <button className="role" onClick={startQuiz}>
+                <span><strong>Пока выбираю</strong><span className="meta">Ответить на три вопроса об интересах</span></span><span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
+          <img src="/assets/quiz1.jpg" alt="" />
         </section>
       )}
 
       {screen === 'student' && (
-        <section className="narrow">
-          <button className="back" onClick={() => navigate('home')}>← На главную</button>
-          <h1>Что планируешь после колледжа?</h1>
-          <div className="options">
-            {([
-              ['vuz', 'Поступить в вуз', 'Проверим, доступны ли внутренние испытания'],
-              ['internship', 'Найти стажировку', 'Подберём отборы и задачи для портфолио'],
-              ['combo', 'Вуз и стажировка', 'Объединим общие темы в одном плане'],
-            ] as const).map(([mode, title, description]) => (
-              <button key={mode} className="role"
-                onClick={() => { setProfile((p) => ({ ...p, goal_mode: mode })); openForm('student'); }}>
-                <span><strong>{title}</strong><span className="meta">{description}</span></span><span aria-hidden="true">→</span>
-              </button>
-            ))}
+        <section className="choice-layout">
+          <div className="narrow">
+            <button className="back" onClick={() => navigate('home')}>← На главную</button>
+            <h1>Что планируешь после колледжа?</h1>
+            <div className="options">
+              {([
+                ['vuz', 'Поступить в вуз', 'Проверим, доступны ли внутренние испытания'],
+                ['internship', 'Найти стажировку', 'Подберём отборы и задачи для портфолио'],
+                ['combo', 'Вуз и стажировка', 'Объединим общие темы в одном плане'],
+              ] as const).map(([mode, title, description]) => (
+                <button key={mode} className="role"
+                  onClick={() => { setProfile((p) => ({ ...p, goal_mode: mode })); openForm('student'); }}>
+                  <span><strong>{title}</strong><span className="meta">{description}</span></span><span aria-hidden="true">→</span>
+                </button>
+              ))}
+            </div>
           </div>
+          <img src="/assets/uni.jpg" alt="" />
         </section>
       )}
 
@@ -545,12 +513,9 @@ export default function App() {
           onFinish={finishQuiz}
         />
       )}
-      {screen === 'quizResult' && quizOutcome && (
+      {screen === 'quizResult' && quizResult && (
         <QuizResults
-          quizResult={quizOutcome.result}
-          adviceAvailable={Boolean(meta?.llm_available)}
-          onRequestAdvice={user && !isExample ? requestQuizAdvice : undefined}
-          loading={loading}
+          quizResult={quizResult}
           onRestart={startQuiz}
           onCatalog={() => openCatalog('quizResult')}
           onChoose={(rec) => {
@@ -862,7 +827,7 @@ export default function App() {
         <span className="meta">Т-Навигация</span>
         <div className="row">
           {meta?.demo_enabled && <button className="link" onClick={() => navigate('demo')}>Стенд защиты</button>}
-          <button className="link" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Наверх ↑</button>
+          <button className="link" onClick={() => scrollTo('top')}>Наверх ↑</button>
         </div>
       </footer>
     </div>

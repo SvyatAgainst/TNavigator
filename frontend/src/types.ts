@@ -29,7 +29,6 @@ export interface TopicMeta {
 
 export interface CatalogMeta {
   demo_enabled: boolean;
-  llm_available: boolean;
   industries: IndustryItem[];
   quiz_questions: QuizQuestion[];
   fgos_specialties: FgosItem[];
