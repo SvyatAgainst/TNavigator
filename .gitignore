@@ -33,3 +33,6 @@ frontend/*.tsbuildinfo
 
 # Downloaded accreditation registry (large archives and XML)
 backend/data/accreditation/
+
+# Generated export of active accredited organizations
+doc/Data/
