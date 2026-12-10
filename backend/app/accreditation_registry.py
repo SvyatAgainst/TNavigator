@@ -302,7 +302,17 @@ async def refresh_accreditation(*, force: bool = False) -> dict:
     """Проверяет локальный XML, при необходимости скачивает и импортирует новый."""
     release = archive_release()
     if not force and is_fresh():
-        return {"status": "unchanged", "release": release}
+        with SessionLocal() as db:
+            imported = db.query(AccreditationOrganization.id).first() is not None
+        if imported:
+            return {"status": "unchanged", "release": release}
+        # Архив актуален, но база пуста (например, после пересоздания БД) — импортируем заново.
+        records = await asyncio.to_thread(import_file, xml_path())
+        with SessionLocal() as db:
+            row = _sync_row(db, "ready", release, records)
+            row.succeeded_at = utc_now()
+            db.commit()
+        return {"status": "updated", "release": release, "records": records}
 
     with SessionLocal() as db:
         _sync_row(db, "running")
