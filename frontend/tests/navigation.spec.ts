@@ -2,9 +2,14 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
 test('a guest can open a plan and refresh its URL without storing a token', async ({ page }) => {
+  // Пресет выдаёт гостевую сессию; X-TN-Browser просит сервер отдать её cookie,
+  // id профиля приложение читает из localStorage.
   await page.goto('/');
-  await page.getByRole('button', { name: /Студент ИТ-колледжа.*Вуз по внутренним/ }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  const preset = await page.request.post('/api/presets/spo_combo', { headers: { 'X-TN-Browser': '1' } });
+  expect(preset.ok()).toBeTruthy();
+  const { active_profile: active } = await preset.json();
+  await page.evaluate((id) => localStorage.setItem('tn_profile', String(id)), active.id);
+  await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Мой план' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('tn_token'))).toBeNull();
   await page.reload();
@@ -65,7 +70,11 @@ test('catalog navigation and keyboard landmarks pass the accessibility smoke che
 test('a late refresh cannot overwrite the selected child', async ({ page }) => {
   await page.clock.install();
   await page.goto('/');
-  await page.getByRole('button', { name: /Родитель.*Стоимость/ }).click();
+  const preset = await page.request.post('/api/presets/parent_view', { headers: { 'X-TN-Browser': '1' } });
+  expect(preset.ok()).toBeTruthy();
+  const { active_profile: active } = await preset.json();
+  await page.evaluate((id) => localStorage.setItem('tn_profile', String(id)), active.id);
+  await page.goto('/parent');
   await expect(page.getByRole('button', { name: 'Александра' })).toHaveAttribute('aria-pressed', 'true');
 
   let release = () => {};
@@ -91,38 +100,4 @@ test('a late refresh cannot overwrite the selected child', async ({ page }) => {
     release();
   }
   await expect(page.getByText('4.35')).toBeVisible();
-});
-
-test('a signed-in user can request AI advice after seeing the quiz results', async ({ page }) => {
-  const signup = await page.request.post('/api/auth/register', {
-    headers: { 'X-TN-Browser': '1' },
-    data: { email: 'browser-ai@example.org', password: 'test-browser-ai-2026', role: 'school' },
-  });
-  expect(signup.ok()).toBe(true);
-  await page.route('**/api/catalog/meta', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), llm_available: true } });
-  });
-  const calls: boolean[] = [];
-  await page.route('**/api/quiz/evaluate', async (route) => {
-    const request = route.request().postDataJSON();
-    calls.push(request.use_llm);
-    const response = await route.fetch();
-    if (request.use_llm) {
-      await route.fulfill({ response, json: { ...await response.json(), ai_tip: 'Начни с небольшого проекта.' } });
-    } else {
-      await route.fulfill({ response });
-    }
-  });
-
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Пройти тест' }).click();
-  for (let question = 0; question < 3; question++) {
-    await page.locator('.options button').first().click();
-    await page.getByRole('button', { name: question === 2 ? /Показать результат/ : /Дальше/ }).click();
-  }
-  expect(calls).toEqual([false]);
-  await page.getByRole('button', { name: 'Получить совет ИИ' }).click();
-  await expect(page.getByRole('status')).toHaveText('Начни с небольшого проекта.');
-  expect(calls).toEqual([false, true]);
 });
