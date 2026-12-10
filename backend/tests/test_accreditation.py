@@ -134,12 +134,13 @@ def test_import_and_deactivate(tmp_path, monkeypatch):
             ))
             db.commit()
     xml = registry.DIRECTORY / "test.xml"
-    xml.write_bytes(build_xml([certificate()]))
+    old = certificate(IssueDate="2022-01-01 00:00:00+03", EduOrgFullName="Старое название")
+    xml.write_bytes(build_xml([old, certificate()]))
     assert registry.import_file(xml) == 1
     with TestSession() as db:
         rows = registry.registry_catalog_rows(db)
         assert [row["id"] for row in rows] == ["accreditation:org-1"]
-        assert rows[0]["title"] == "ГБПОУ «Технический колледж»"
+        assert rows[0]["title"] == "ГБПОУ «Технический колледж»"  # побеждает свежий сертификат
         assert db.get(AccreditationOrganization, "org-2").actual is False
         db.query(AccreditationOrganization).delete()
         db.commit()

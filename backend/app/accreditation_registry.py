@@ -168,6 +168,8 @@ def organization(certificate) -> dict | None:
     except ValueError:
         issued_date = None
     org_id = _text(org, "Id") or _text(org, "OGRN") or _text(certificate, "Id")
+    if not org_id:
+        return None
     return {
         "id": org_id,
         "title": title,
@@ -204,15 +206,18 @@ def iter_organizations(path: Path):
 
 def import_file(path: Path) -> int:
     """Импортирует XML в БД. Отсутствующие в новой выгрузке организации гасятся."""
-    seen: set[str] = set()
+    seen: dict[str, date | None] = {}
     count = 0
     with SessionLocal() as db:
         existing = {row.id: row for row in db.query(AccreditationOrganization).all()}
         for row in iter_organizations(path):
-            if row["id"] in seen:
+            previous = seen.get(row["id"])
+            if row["id"] in seen and (
+                row["certificate_date"] is None
+                or previous is not None and row["certificate_date"] <= previous
+            ):
                 continue
-            seen.add(row["id"])
-            count += 1
+            seen[row["id"]] = row["certificate_date"]
             target = existing.get(row["id"])
             if target is None:
                 target = AccreditationOrganization(id=row["id"])
@@ -228,6 +233,7 @@ def import_file(path: Path) -> int:
             if org_id not in seen:
                 target.actual = False
         db.commit()
+    count = len(seen)
     logger.info("Accreditation registry imported: %s organizations", count)
     return count
 
