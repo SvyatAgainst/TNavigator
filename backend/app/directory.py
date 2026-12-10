@@ -18,7 +18,8 @@ from .database import get_db
 from .import_directory import SOURCES, public_url, read_snapshot
 from .education_sync import snapshot_path
 from .models import DirectoryEntry, DirectorySync, MetroSourceCheck, MetroSourceIssue, Program, ProgramSourceCheck
-from .metro_sources import METROS, OFFICIAL_SITE_BY_ID, REGION_CODES, source_directory
+from .metro_sources import METROS, OFFICIAL_SITE_BY_ID, REGION_CODES, host_key, source_directory
+from .accreditation_registry import registry_catalog_rows
 
 from .config import TRUDVSEM_PROXY_URL
 from .public_http import PublicHTTP, SourceUnavailable, source_host
@@ -33,6 +34,28 @@ WORK_SYNC = "trudvsem"
 QUERIES = ("стажировка", "стажер", "стажёр", "стажёрка")
 DEMO_SLUGS = {"college-moscow-commercial", "vuz-commercial-partner"}
 
+
+def catalog_education_rows(db) -> list[dict]:
+    """Справочник «Если быть точным» плюс импортированный реестр аккредитаций."""
+    rows = list(education_rows())
+    host_counts: dict[str, int] = {}
+    for row in rows:
+        host = host_key(row.get("website") or "")
+        if host:
+            host_counts[host] = host_counts.get(host, 0) + 1
+    # Общий портал (bus.gov.ru) не доказывает, что организация уже есть в справочнике.
+    reference_hosts = {host for host, count in host_counts.items() if count == 1}
+    seen = {f"{normalize(row['title'])}|{row['region']}" for row in rows}
+    for row in registry_catalog_rows(db):
+        # Организация с тем же сайтом или названием уже есть в справочнике.
+        # Сайты-порталы (bus.gov.ru) не должны склеивать разные колледжи между собой.
+        host = host_key(row.get("website") or "")
+        key = f"{normalize(row['title'])}|{row['region']}"
+        if (host and host in reference_hosts) or key in seen:
+            continue
+        seen.add(key)
+        rows.append(row)
+    return rows
 
 def metro_region(value: str) -> str:
     compact = value.casefold().replace("‑", "-").replace("–", "-").strip()
@@ -291,7 +314,7 @@ def _summary_checks(db, ids):
 
 @router.get("/source/{source_id}")
 def source_conditions(source_id: str, db: Session = Depends(get_db)):
-    source = source_directory(education_rows()).get(source_id)
+    source = source_directory(catalog_education_rows(db), all_regions=True).get(source_id)
     if not source:
         raise HTTPException(404, "Официальный сайт в справочнике недоступен")
     check = db.get(MetroSourceCheck, source_id)
@@ -348,8 +371,8 @@ def source_conditions(source_id: str, db: Session = Depends(get_db)):
 
 @router.get("/coverage")
 def coverage(region: str = Query("", max_length=160), db: Session = Depends(get_db)):
-    education = education_rows()
-    sources = source_directory(education)
+    education = catalog_education_rows(db)
+    sources = source_directory(education, all_regions=True)
     keys = [key for key, source in sources.items() if not region or region in source.regions]
     checks = {row.source_id: row for row in _summary_checks(db, keys)}
     groups = []
@@ -448,7 +471,7 @@ def search(
             })
         source, url = "Сайты учебных заведений и организаторов", None
     else:
-        items = [row for row in education_rows() if row["kind"] == kind]
+        items = [row for row in (catalog_education_rows(db) if kind == "college" else education_rows()) if row["kind"] == kind]
         source = "Мониторинг Минпросвещения · Если быть точным" if kind == "college" else "Мониторинг Минобрнауки · Если быть точным"
         url = SOURCES[kind]
 

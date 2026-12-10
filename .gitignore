@@ -30,3 +30,6 @@ backend/data/education.current.json.gz
 frontend/playwright-report/
 frontend/test-results/
 frontend/*.tsbuildinfo
+
+# Downloaded accreditation registry (large archives and XML)
+backend/data/accreditation/

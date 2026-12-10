@@ -432,3 +432,26 @@ def test_sqlite_connections_enforce_foreign_keys():
 
     with engine.connect() as connection:
         assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+
+
+def test_registry_org_reaches_catalog_and_source(client):
+    from app import accreditation_registry as registry
+    from app.database import SessionLocal
+    from app.models import AccreditationOrganization
+
+    with SessionLocal() as db:
+        db.query(AccreditationOrganization).delete()
+        db.add(AccreditationOrganization(
+            id="test-registry-org", title="Аккредитационный техникум",
+            region="Свердловская область", address="", website="https://registry-college.example/",
+            programs=[{"code": "09.02.07", "name": "ИС", "level": registry.SPO, "qualification": ""}],
+        ))
+        db.commit()
+    results = client.get("/api/catalog/search", params={"kind": "college", "q": "аккредитационный"}).json()
+    assert [item["id"] for item in results["items"]] == ["accreditation:test-registry-org"]
+    source = client.get("/api/catalog/source/accreditation:test-registry-org")
+    assert source.status_code == 200
+    assert source.json()["id"] == "accreditation:test-registry-org"
+    with SessionLocal() as db:
+        db.query(AccreditationOrganization).delete()
+        db.commit()

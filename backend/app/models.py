@@ -290,3 +290,38 @@ class MetroSourceIssue(Base):
 
     source_id = Column(String(96), primary_key=True)
     details = Column(JSON, nullable=False, default=list)
+
+
+class AccreditationOrganization(Base):
+    """Аккредитованная организация из реестра Рособрнадзора с программой СПО."""
+    __tablename__ = "accreditation_organizations"
+
+    id = Column(String(64), primary_key=True)
+    title = Column(String(500), nullable=False)
+    short_title = Column(String(300), nullable=True)
+    region = Column(String(160), nullable=False, default="")
+    address = Column(String(500), nullable=False, default="")
+    website = Column(String(500), nullable=False)
+    email = Column(String(255), nullable=True)
+    phone = Column(String(120), nullable=True)
+    ogrn = Column(String(20), nullable=True)
+    inn = Column(String(20), nullable=True)
+    kpp = Column(String(20), nullable=True)
+    is_branch = Column(Boolean, nullable=False, default=False)
+    head_org_id = Column(String(64), nullable=True)
+    programs = Column(JSON, nullable=False, default=list)
+    certificate_id = Column(String(64), nullable=True)
+    certificate_date = Column(Date, nullable=True)
+    actual = Column(Boolean, nullable=False, default=True, index=True)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class AccreditationSync(Base):
+    __tablename__ = "accreditation_sync"
+
+    id = Column(String(32), primary_key=True)
+    status = Column(String(24), nullable=False, default="pending")
+    release = Column(String(8), nullable=True)
+    records = Column(Integer, nullable=False, default=0)
+    attempted_at = Column(DateTime, nullable=True)
+    succeeded_at = Column(DateTime, nullable=True)
