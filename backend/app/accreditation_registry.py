@@ -14,6 +14,7 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 from defusedxml import ElementTree as ET
+from sqlalchemy.orm import load_only
 
 from .config import BASE_DIR, LOCAL_DNS_PROXY_SUBNET
 from .database import SessionLocal
@@ -91,9 +92,13 @@ def registry_catalog_rows(db=None) -> list[dict]:
     owned = db is None
     session = db or SessionLocal()
     try:
-        rows = session.query(AccreditationOrganization).filter(
-            AccreditationOrganization.actual.is_(True),
-        ).all()
+        rows = session.query(AccreditationOrganization).options(
+            load_only(
+                AccreditationOrganization.id, AccreditationOrganization.title,
+                AccreditationOrganization.region, AccreditationOrganization.website,
+                AccreditationOrganization.certificate_date,
+            ),
+        ).filter(AccreditationOrganization.actual.is_(True)).all()
         return [{
             "id": f"accreditation:{row.id}",
             "kind": "college",
