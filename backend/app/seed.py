@@ -34,6 +34,12 @@ PILOT_LINKS = {
     "tbank-intern-python": (
         "https://education.tbank.ru/start/", "https://education.tbank.ru/start/python/",
     ),
+    "olymp-technocup": (
+        "https://technocup.mail.ru/", "https://techno-cup.ru/",
+    ),
+    "t-edu-informatics-school": (
+        "https://education.tbank.ru/school/algorithms-and-data-structures/", "https://education.tbank.ru/school/",
+    ),
 }
 
 
@@ -460,7 +466,7 @@ def seed_database(db: Session) -> None:
             "deadline_date": date(2027, 5, 1),
             "benefit_note": "100% бесплатно; органично закрывает темы Python и Алгоритмы для колледжа, олимпиад и будущего вуза.",
             "summary": "Системная бесплатная подготовка от преподавателей Т-Образования с автоматической проверкой задач.",
-            "source_url": "https://education.tbank.ru/school/algorithms-and-data-structures/",
+            "source_url": "https://education.tbank.ru/school/",
             "is_tbank_eco": True,
             "reqs": [
                 ("python_basics", True, 8, "Входной уровень Python"),
@@ -511,7 +517,7 @@ def seed_database(db: Session) -> None:
             "deadline_date": date(2027, 2, 20),
             "benefit_note": "Реальная льгота БВИ или 100 баллов ЕГЭ по информатике в топовых вузах (ИТМО, МФТИ, МИРЭА) при подтверждении диплома в реестре РСОШ.",
             "summary": "Перечневая олимпиада I уровня — лучший ускоритель поступления для сильных школьников.",
-            "source_url": "https://technocup.mail.ru/",
+            "source_url": "https://techno-cup.ru/",
             "reqs": [
                 ("python_basics", True, 8, "Быстрая реализация на Python/C++"),
                 ("algorithms", True, 12, "Олимпиадные алгоритмы"),

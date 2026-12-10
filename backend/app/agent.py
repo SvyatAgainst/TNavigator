@@ -22,7 +22,10 @@ from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from .config import LLM_API_KEY, LLM_BASE_URL, LLM_CONFIGURED, LLM_MODEL, LOCAL_DNS_PROXY_SUBNET
+from .config import (
+    LLM_API_KEY, LLM_BASE_URL, LLM_CONFIGURED, LLM_MODEL,
+    LOCAL_DNS_PROXY_SUBNET, METRO_DIRECT_HOSTS, METRO_DIRECT_PROXY_URL,
+)
 from .models import Program, ProgramRequirement, ProgramSourceCheck, Topic, RuleSnapshot, UserPlan, Profile, plan_programs, utc_now
 from .seed import compute_rules_hash
 from .public_http import PublicHTTP, SourceUnavailable, bounded_body, source_host
@@ -266,7 +269,12 @@ async def _fetch_sources(programs):
     if not urls:
         return {}
     slots = asyncio.Semaphore(4)
-    async with PublicHTTP(user_agent="T-Navigation-Monitor/2.0", proxy_subnet=LOCAL_DNS_PROXY_SUBNET) as client:
+    async with PublicHTTP(
+        user_agent="T-Navigation-Monitor/2.0",
+        proxy_subnet=LOCAL_DNS_PROXY_SUBNET,
+        proxy=METRO_DIRECT_PROXY_URL,
+        proxy_hosts=METRO_DIRECT_HOSTS,
+    ) as client:
         async def fetch(url):
             try:
                 host = source_host(url)

@@ -297,3 +297,19 @@ def test_habr_uses_city_and_publisher_from_public_card():
     assert data["postings"][0]["cities"] == ["Санкт-Петербург"]
     assert data["postings"][0]["company"] == "Работодатель"
     assert data["postings"][0]["url"] == "https://career.habr.com/vacancies/123"
+
+
+def test_public_http_loads_verified_russian_trusted_root_ca():
+    import hashlib
+    import ssl
+    from app import public_http
+
+    pem = public_http.RUSSIAN_ROOT_CA.read_text(encoding="utf-8")
+    der = ssl.PEM_cert_to_DER_cert(pem)
+    assert hashlib.sha256(der).hexdigest().upper() == (
+        "D26D2D0231B7C39F92CC738512BA54103519E4405D68B5BD703E9788CA8ECF31"
+    )
+    assert any(
+        any(k == "commonName" and v == "Russian Trusted Root CA" for rdn in cert.get("subject", ()) for k, v in rdn)
+        for cert in public_http.TLS.get_ca_certs()
+    )

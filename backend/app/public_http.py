@@ -6,6 +6,7 @@ import logging
 import socket
 import ssl
 from contextlib import asynccontextmanager, nullcontext
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 import aiohttp
@@ -14,7 +15,10 @@ from aiohttp.abc import AbstractResolver
 
 logger = logging.getLogger(__name__)
 REDIRECTS = {301, 302, 303, 307, 308}
+RUSSIAN_ROOT_CA = Path(__file__).resolve().parents[1] / "data" / "russian_trusted_root_ca.pem"
 TLS = ssl.create_default_context(cafile=certifi.where())
+if RUSSIAN_ROOT_CA.is_file():
+    TLS.load_verify_locations(cafile=str(RUSSIAN_ROOT_CA))
 
 
 class SourceUnavailable(Exception):
@@ -103,7 +107,7 @@ class PublicHTTP:
         async with asyncio.timeout(timeout):
             for hop in range(5):
                 if not self.allowed(url, domains, https_only=https_only, subdomains=subdomains):
-                    logger.warning("Rejected source URL for host %s", source_host(url) or "(invalid)")
+                    logger.debug("Rejected source URL for host %s", source_host(url) or "(invalid)")
                     raise SourceUnavailable("Адрес вне сайта источника или недоступен", "address")
                 if before_redirect and hop:
                     await before_redirect(url)
