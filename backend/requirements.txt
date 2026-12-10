@@ -12,3 +12,4 @@ openai
 pypdf
 openpyxl
 protego
+defusedxml

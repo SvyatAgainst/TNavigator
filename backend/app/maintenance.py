@@ -134,6 +134,22 @@ async def refresh_reference_directory():
             logger.exception("Education directory refresh failed")
         await asyncio.sleep(86400 if outcomes and "unavailable" not in outcomes.values() else 900)
 
+async def sync_accreditation_directory():
+    from .accreditation_registry import refresh_accreditation
+
+    with database_lock("accreditation", 207) as acquired:
+        return await refresh_accreditation() if acquired else {}
+
+async def refresh_accreditation_directory():
+    while True:
+        outcome = {}
+        try:
+            outcome = await sync_accreditation_directory()
+            logger.info("Accreditation registry refresh: %s", outcome or "already running")
+        except Exception:
+            logger.exception("Accreditation registry refresh failed")
+        await asyncio.sleep(86400 if outcome.get("status") in ("updated", "unchanged") else 900)
+
 
 async def sync_vacancy_feeds(*, region=None):
     with database_lock("internships", 205) as acquired:
@@ -178,7 +194,7 @@ async def worker():
             return
         jobs = []
         if MONITOR_INTERVAL_SECONDS:
-            jobs.extend((refresh_sources(), refresh_reference_directory(), refresh_vacancies()))
+            jobs.extend((refresh_sources(), refresh_reference_directory(), refresh_accreditation_directory(), refresh_vacancies()))
         if METRO_CHECK_INTERVAL_SECONDS:
             jobs.append(refresh_metro())
         await asyncio.gather(*jobs)
@@ -208,7 +224,7 @@ async def benchmark():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("job", choices=("prepare", "worker", "education", "internships", "benchmark"))
+    parser.add_argument("job", choices=("prepare", "worker", "education", "accreditation", "internships", "benchmark"))
     parser.add_argument("--scope", choices=("national", "metros"), help="Limit internship synchronization")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
@@ -225,6 +241,14 @@ def main():
         for kind, status in outcomes.items():
             print(f"{kind}: {status}")
         if "unavailable" in outcomes.values():
+            raise SystemExit(1)
+    elif args.job == "accreditation":
+        initialize_database()
+        outcome = asyncio.run(sync_accreditation_directory())
+        if not outcome:
+            parser.error("Accreditation registry synchronization is already running")
+        print(outcome)
+        if outcome.get("status") == "unavailable":
             raise SystemExit(1)
     elif args.job == "internships":
         initialize_database()
