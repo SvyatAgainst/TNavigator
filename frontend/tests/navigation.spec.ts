@@ -70,6 +70,29 @@ test('plan recalculation is confirmed by a pop-up, not by a block on the page', 
   await expect(toast).toHaveCount(0);
 });
 
+test('the plan pop-up disappears on its own even while the pointer stays on it', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  const preset = await page.request.post('/api/presets/spo_combo', { headers: { 'X-TN-Browser': '1' } });
+  expect(preset.ok()).toBeTruthy();
+  const { active_profile: active } = await preset.json();
+  await page.evaluate((id) => localStorage.setItem('tn_profile', String(id)), active.id);
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Мой план' })).toBeVisible();
+
+  const hours = page.getByLabel('Часов подготовки в неделю');
+  await hours.focus();
+  await hours.press('ArrowRight');
+  await page.getByRole('button', { name: 'Обновить план' }).click();
+  const toast = page.locator('.toast');
+  await expect(toast).toBeVisible();
+
+  // Держим курсор на уведомлении: таймер не должен останавливаться.
+  await toast.hover();
+  await page.clock.fastForward(10_000);
+  await expect(toast).toHaveCount(0);
+});
+
 test('the API client reports a timeout', async ({ page }) => {  await page.goto('/auth');
   await page.route('**/api/slow', (route) => route.fulfill({ json: {} }));
   const message = await page.evaluate(async () => {

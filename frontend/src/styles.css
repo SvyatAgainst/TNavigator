@@ -287,21 +287,22 @@ footer .row { gap: 28px; }
 
 body { font-size: 18px; line-height: 1.5; }
 .shell { width: min(calc(100% - 48px), 1440px); }
-header { height: 76px; margin-bottom: 20px; }
-.logo { font-size: 23px; letter-spacing: -.02em; gap: 9px; }
-.logo img { width: 34px; }
-.main-nav { display: flex; align-items: center; gap: clamp(7px, 1.35vw, 18px); margin-left: auto; margin-right: 18px; }
+/* Шапка крупная: высота считается от содержимого, чтобы увеличенный шрифт не обрезался. */
+header { min-height: 96px; margin-bottom: 24px; padding: 12px 0; }
+.logo { font-size: 26px; letter-spacing: -.02em; gap: 12px; }
+.logo img { width: 40px; }
+.main-nav { display: flex; align-items: center; gap: clamp(8px, 1.35vw, 20px); margin-left: auto; margin-right: 20px; }
 .main-nav button {
   position: relative;
   isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 12px;
+  padding: 12px 16px;
   border-radius: 999px;
   background: transparent;
   color: inherit;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
@@ -325,7 +326,7 @@ header { height: 76px; margin-bottom: 20px; }
   transform: scaleX(1);
 }
 .main-nav button:hover { text-decoration: none; }
-.small { font-size: 18px; padding: 9px 16px; border-radius: 12px; }
+.small { font-size: 19px; padding: 11px 20px; border-radius: 12px; }
 h1, h2, h3 { line-height: 1.12; }
 h1 { font-size: clamp(34px, 5vw, 54px); max-width: 24ch; margin-bottom: 22px; }
 h2 { font-size: clamp(25px, 3vw, 36px); margin-bottom: 16px; }
@@ -435,13 +436,13 @@ label select, label input:not([type='checkbox']):not([type='range']), .search { 
 footer { margin-top: 42px; padding-top: 17px; }
 @media (max-width: 700px) {
   .shell { width: calc(100% - 36px); }
-  header { gap: 9px; align-items: center; flex-wrap: wrap; height: auto; min-height: 66px; padding: 11px 0; margin-bottom: 12px; }
-  .logo { font-size: 19px; gap: 6px; }
-  .logo img { width: 28px; }
+  header { gap: 9px; align-items: center; flex-wrap: wrap; min-height: 76px; padding: 12px 0; margin-bottom: 16px; }
+  .logo { font-size: 22px; gap: 8px; }
+  .logo img { width: 34px; }
   .main-nav { gap: 4px; margin: 0 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
   .main-nav button, .small { font-size: 18px; }
-  .main-nav button { padding: 8px 9px; }
-  .small { padding: 8px 10px; }
+  .main-nav button { padding: 10px 11px; }
+  .small { padding: 10px 14px; }
   .hero { display: block; min-height: 0; padding: 24px; border-radius: 20px; }
   .hero img { max-height: 180px; margin: 10px auto 0; }
   .hero .row { margin-top: 18px; gap: 10px 14px; }

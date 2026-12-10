@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 interface Props {
   title: string;
@@ -12,26 +12,18 @@ interface Props {
 
 /**
  * Всплывающее подтверждение в углу экрана: не занимает место в разметке,
- * поэтому пересчёт плана не сдвигает содержимое. Таймер останавливается
- * при наведении и фокусе — успеть прочитать длинный текст можно всегда.
+ * поэтому пересчёт плана не сдвигает содержимое. Таймер не останавливается
+ * на наведении и фокусе — уведомление уходит само по времени, а закрыть его
+ * раньше можно кнопкой. Поэтому текст должен быть коротким и не критичным.
  */
 export function Toast({ title, message, changes = [], onClose, duration = 9000 }: Props) {
-  const [paused, setPaused] = useState(false);
-
   useEffect(() => {
-    if (paused) return;
     const timer = window.setTimeout(onClose, duration);
     return () => window.clearTimeout(timer);
-  }, [paused, duration, onClose]);
+  }, [duration, onClose]);
 
   return (
-    <div
-      className="toast"
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
-    >
+    <div className="toast">
       <div className="toast-body">
         <strong>{title}</strong>
         {changes.length > 0
