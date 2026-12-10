@@ -31,7 +31,9 @@ def _public_address(value, proxy_subnet=None):
     ip = ipaddress.ip_address(value)
     if ip.version == 6 and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
-    return (ip.is_global and not ip.is_multicast and not ip.is_reserved and not ip.is_site_local
+    # is_site_local есть только у IPv6-адресов; для IPv4 это ограничение не применимо.
+    site_local = getattr(ip, "is_site_local", False)
+    return (ip.is_global and not ip.is_multicast and not ip.is_reserved and not site_local
             or proxy_subnet is not None and ip in proxy_subnet)
 
 
