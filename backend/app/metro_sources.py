@@ -117,11 +117,12 @@ class MetroSource:
     reference_url: str | None = None
 
 
-def source_directory(education_rows: list[dict]) -> dict[str, MetroSource]:
+def source_directory(education_rows: list[dict], *, all_regions: bool = False) -> dict[str, MetroSource]:
+    """Официальные сайты для мониторинга; all_regions нужен для реестра Рособрнадзора."""
     result = {}
     for entry in education_rows:
         city, website = entry["region"], entry.get("website") or OFFICIAL_SITE_BY_ID.get(entry["id"])
-        if city not in METROS or not website or not host_key(website):
+        if not website or not host_key(website) or (city not in METROS and not (all_regions and entry.get("registry"))):
             continue
         host = host_key(website)
         hint = ADMISSIONS_BY_HOST.get(host)

@@ -15,6 +15,7 @@ from .admission_parser import PARSER_REVISION, fingerprint, matches_education_le
 from .config import LOCAL_DNS_PROXY_SUBNET, METRO_CHECK_INTERVAL_SECONDS, METRO_DIRECT_HOSTS, METRO_DIRECT_PROXY_URL
 from .database import SessionLocal
 from .directory import education_rows
+from .accreditation_registry import registry_catalog_rows
 from .metro_sources import METROS, MetroSource, host_key, source_directory
 from .models import MetroSourceCheck, MetroSourceIssue
 from .public_http import PublicHTTP, SourceUnavailable as Unavailable, bounded_body
@@ -374,7 +375,7 @@ async def run_batch(sources, *, size=36, priority_only=False):
 async def refresh_metro():
     while True:
         try:
-            sources = source_directory(education_rows())
+            sources = source_directory(education_rows() + registry_catalog_rows(), all_regions=True)
             with SessionLocal() as db:
                 seed_queue(db, sources)
             count = await run_batch(sources)
@@ -394,7 +395,7 @@ def main():
     args = parser.parse_args()
     from .maintenance import initialize_database
     initialize_database()
-    sources = source_directory(education_rows())
+    sources = source_directory(education_rows() + registry_catalog_rows(), all_regions=True)
     if args.city:
         sources = {key: item for key, item in sources.items() if args.city in item.regions}
     with SessionLocal() as db:
