@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+sqlalchemy>=2.0
+alembic
+psycopg[binary]
+python-dotenv
+certifi
+aiohttp>=3.14
+httpx
+beautifulsoup4
+openai
+pypdf
+openpyxl
+protego

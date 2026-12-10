@@ -1,0 +1,161 @@
+import type {
+  CatalogMeta, QuizResult, ProfileData, EvaluationResult, PlanData,
+  AchievementItem, SyntheticStatus, AgentRunResult, BenchmarkResult, UserInfo, DirectoryKind, DirectoryResult, SourceConditions, CityCoverage
+} from './types';
+
+export const SESSION_EXPIRED = 'tn-session-expired';
+
+type RequestOptions = RequestInit & { timeoutMs?: number };
+
+export async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const { timeoutMs = 20_000, signal, ...init } = options;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const headers = new Headers(init.headers);
+  headers.set('X-TN-Browser', '1');
+  if (init.body) headers.set('Content-Type', 'application/json');
+  try {
+    const response = await fetch(url, {
+      ...init, headers, credentials: 'same-origin',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      if (response.status === 401 && !url.startsWith('/api/auth/') && !signal?.aborted) {
+        window.dispatchEvent(new Event(SESSION_EXPIRED));
+      }
+      throw new Error(typeof error.detail === 'string' ? error.detail : response.status === 422
+        ? 'Проверь заполнение полей.' : 'Сервис временно недоступен. Попробуй ещё раз.');
+    }
+    return await response.json() as T;
+  } catch (error) {
+    if (timeout.aborted && !signal?.aborted) throw new Error('Сервис долго не отвечает. Попробуй ещё раз.', { cause: error });
+    throw error;
+  }
+}
+
+export const api = {
+  getSession: (signal?: AbortSignal) => request<{ user: UserInfo | null; profiles: ProfileData[]; is_example: boolean }>('/api/session', { signal }),
+
+  searchDirectory: (kind: DirectoryKind, q: string, region: string, page: number, signal: AbortSignal) =>
+    request<DirectoryResult>(`/api/catalog/search?${new URLSearchParams({ kind, q, region, page: String(page) })}`, { signal }),
+
+  getCityCoverage: (region: string, signal: AbortSignal) =>
+    request<{ cities: CityCoverage[] }>(`/api/catalog/coverage?${new URLSearchParams({ region })}`, { signal }),
+
+  getAdmissionConditions: (id: string, signal: AbortSignal) =>
+    request<SourceConditions>(`/api/catalog/source/${encodeURIComponent(id)}`, { signal }),
+
+  getMeta: () => request<CatalogMeta>('/api/catalog/meta'),
+
+  evaluateQuiz: (answers: number[], role: string, use_llm = false) =>
+    request<QuizResult>('/api/quiz/evaluate', {
+      method: 'POST',
+      body: JSON.stringify({ answers, role, use_llm }),
+    }),
+
+  loadPreset: (key: 'spo_combo' | 'school_it' | 'parent_view') =>
+    request<{
+      user: UserInfo;
+      profiles: ProfileData[];
+      active_profile: ProfileData;
+      evaluation: EvaluationResult;
+      plan: PlanData;
+      achievements: AchievementItem[];
+    }>(`/api/presets/${key}`, { method: 'POST' }),
+
+  register: (email: string, password: string, display_name: string, role: string, guest_profile_id?: number) =>
+    request<{ user: UserInfo; profile: ProfileData; profiles: ProfileData[] }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, display_name, role, guest_profile_id }),
+    }),
+
+  login: (email: string, password: string) =>
+    request<{ user: UserInfo; profiles: ProfileData[] }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+
+  logout: (exampleOnly = false) => request<{ status: string }>(
+    `/api/auth/logout?example_only=${exampleOnly}`, { method: 'POST' },
+  ),
+
+  upsertProfile: (profile: ProfileData) =>
+    request<{ profile: ProfileData; evaluation: EvaluationResult }>('/api/profiles', {
+      method: 'POST',
+      body: JSON.stringify(profile),
+    }),
+
+  shareProfile: (id: number) => request<{ code: string }>(`/api/profiles/${id}/share`, { method: 'POST' }),
+
+  importProfile: (code: string) => request<{ profile: ProfileData }>('/api/profile-import', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  }),
+
+  getProfileBundle: (profileId: number, signal?: AbortSignal) =>
+    request<{
+      profile: ProfileData;
+      evaluation: EvaluationResult;
+      plan: PlanData | null;
+      achievements: AchievementItem[];
+    }>(`/api/profiles/${profileId}`, { signal }),
+
+  evaluatePrograms: (profile: ProfileData) =>
+    request<EvaluationResult>('/api/programs/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(profile),
+    }),
+
+  buildPlan: (payload: { profile_id?: number; profile?: ProfileData; program_ids: number[]; trigger_reason?: string }) =>
+    request<{ profile: ProfileData; plan: PlanData }>('/api/plans/build', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlanHours: (planId: number, hours_per_week: number) =>
+    request<{ profile: ProfileData; plan: PlanData; evaluation: EvaluationResult }>(`/api/plans/${planId}/hours`, {
+      method: 'PATCH',
+      body: JSON.stringify({ hours_per_week }),
+    }),
+
+  toggleStep: (planId: number, stepId: number, status: 'todo' | 'done') =>
+    request<{ plan: PlanData }>(`/api/plans/${planId}/steps/${stepId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  addAchievement: (
+    profileId: number,
+    payload: { title: string; kind: string; proof_url_or_code: string; covered_topic_slugs: string[] }
+  ) =>
+    request<{ achievement: AchievementItem; plan: PlanData | null; evaluation: EvaluationResult }>(
+      `/api/profiles/${profileId}/achievements`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  demoVerifyAchievement: (achId: number) =>
+    request<{ achievement: AchievementItem; plan: PlanData | null }>(
+      `/api/achievements/${achId}/demo-verify`,
+      { method: 'POST' }
+    ),
+
+  getSyntheticStatus: () => request<SyntheticStatus>('/api/demo/synthetic-vuz'),
+
+  switchSyntheticVuz: (version: string, key: string) =>
+    request<{ status: string; current_version: string }>('/api/demo/synthetic-vuz', {
+      method: 'POST',
+      headers: { 'X-Demo-Key': key },
+      body: JSON.stringify({ version }),
+    }),
+
+  runAgent: (key: string, use_llm = false) =>
+    request<AgentRunResult>('/api/agent/check', {
+      method: 'POST',
+      headers: { 'X-Demo-Key': key },
+      body: JSON.stringify({ use_llm }),
+    }),
+
+  runBenchmark: (key: string) => request<BenchmarkResult>('/api/metrics/benchmark', {
+    method: 'POST', headers: { 'X-Demo-Key': key }, timeoutMs: 30_000,
+  }),
+};

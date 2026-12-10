@@ -1,0 +1,32 @@
+# Environments & secrets (NEVER commit API keys!)
+.env
+.env.*
+!.env.example
+.env~
+*.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+frontend/dist/
+.DS_Store
+
+# Refreshed catalog cache
+backend/data/education.current.json.gz
+
+*.db.*.lock
+*.db-wal
+*.db-shm
+*.db-journal
+
+frontend/playwright-report/
+frontend/test-results/
+frontend/*.tsbuildinfo
