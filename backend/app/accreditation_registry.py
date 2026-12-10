@@ -11,6 +11,7 @@ import os
 import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import monotonic
 from zipfile import BadZipFile, ZipFile
 
 from defusedxml import ElementTree as ET
@@ -69,6 +70,17 @@ def max_age() -> timedelta:
         days = 7
     return timedelta(days=days)
 
+
+def archive_age_days() -> int | None:
+    """Возраст выгрузки в днях; None, если дата выпуска неизвестна."""
+    release = archive_release()
+    if not release:
+        return None
+    try:
+        parsed = release_date(release)
+    except ValueError:
+        return None
+    return (datetime.now(UTC).date() - parsed).days if parsed else None
 
 def release_date(release: str) -> date | None:
     try:
@@ -213,9 +225,14 @@ def import_file(path: Path | None = None) -> int:
     path = path or xml_path()
     seen: dict[str, date | None] = {}
     count = 0
+    parsed = 0
+    logger.info("Accreditation registry import started: %s (%.1f MB)", path, path.stat().st_size / 1_000_000)
     with SessionLocal() as db:
         existing = {row.id: row for row in db.query(AccreditationOrganization).all()}
         for row in iter_organizations(path):
+            parsed += 1
+            if parsed % 5_000 == 0:
+                logger.info("Accreditation registry import: %s certificates parsed, %s organizations matched", parsed, len(seen))
             previous = seen.get(row["id"])
             if row["id"] in seen and (
                 row["certificate_date"] is None
@@ -235,12 +252,17 @@ def import_file(path: Path | None = None) -> int:
             target.updated_at = utc_now()
             if count % 500 == 0:
                 db.commit()
+        deactivated = 0
         for org_id, target in existing.items():
             if org_id not in seen:
                 target.actual = False
+                deactivated += 1
         db.commit()
     count = len(seen)
-    logger.info("Accreditation registry imported: %s organizations", count)
+    logger.info(
+        "Accreditation registry import finished: %s organizations (parsed %s certificates, deactivated %s)",
+        count, parsed, deactivated,
+    )
     return count
 
 
@@ -256,6 +278,10 @@ def extract(archive_file: Path | None = None, target: Path | None = None) -> Pat
         if member.file_size > MAX_XML:
             raise ValueError("XML-выгрузка реестра слишком большая")
         target.parent.mkdir(parents=True, exist_ok=True)
+        logger.info(
+            "Accreditation registry extraction started: %s (%.1f MB)",
+            member.filename, member.file_size / 1_000_000,
+        )
         temp = target.with_suffix(".tmp")
         try:
             with archive.open(member) as source, temp.open("wb") as sink:
@@ -263,8 +289,18 @@ def extract(archive_file: Path | None = None, target: Path | None = None) -> Pat
                 if b"<OpenData" not in head:
                     raise ValueError("Неожиданное содержимое XML-выгрузки")
                 sink.write(head)
+                written = len(head)
+                last_log = monotonic()
                 while chunk := source.read(1 << 20):
                     sink.write(chunk)
+                    written += len(chunk)
+                    if monotonic() - last_log >= 5:
+                        last_log = monotonic()
+                        logger.info(
+                            "Accreditation registry extraction: %.1f of %.1f MB (%.1f%%)",
+                            written / 1_000_000, member.file_size / 1_000_000,
+                            written * 100 / member.file_size if member.file_size else 0,
+                        )
             temp.replace(target)
         except Exception:
             temp.unlink(missing_ok=True)
@@ -277,16 +313,35 @@ async def download(target: Path | None = None) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.parent / f"{target.name}.part"
     size = 0
+    started = last_log = monotonic()
+    logger.info("Accreditation registry download started: %s", URL)
     async with PublicHTTP(proxy_subnet=LOCAL_DNS_PROXY_SUBNET, read_timeout=300) as client, client.stream(
         URL, HOSTS, https_only=True, timeout=3600,
     ) as response:
         response.raise_for_status()
+        total = response.content_length or 0
+        logger.info(
+            "Accreditation registry download: HTTP %s, %s",
+            response.status,
+            f"{total / 1_000_000:.1f} MB" if total else "размер неизвестен",
+        )
         with temp.open("wb") as sink:
             async for chunk in response.content.iter_chunked(1 << 20):
                 size += len(chunk)
                 if size > MAX_ARCHIVE:
                     raise ValueError("Архив реестра больше допустимого размера")
                 sink.write(chunk)
+                now = monotonic()
+                if now - last_log >= 5:
+                    last_log = now
+                    elapsed = now - started
+                    speed = size / elapsed / 1_000_000 if elapsed else 0
+                    percent = f" ({size * 100 / total:.1f}%)" if total else ""
+                    eta = f", осталось ~{max(total - size, 0) / (speed * 1_000_000):.0f} с" if total and speed else ""
+                    logger.info(
+                        "Accreditation registry download: %.1f MB%s, %.2f MB/s%s",
+                        size / 1_000_000, percent, speed, eta,
+                    )
     temp.replace(target)
     logger.info("Accreditation archive downloaded: %.1f MB", size / 1_000_000)
     return target
@@ -306,12 +361,19 @@ def _sync_row(db, status: str, release: str = "", records: int = 0):
 async def refresh_accreditation(*, force: bool = False) -> dict:
     """Проверяет локальный XML, при необходимости скачивает и импортирует новый."""
     release = archive_release()
+    age = archive_age_days()
+    logger.info(
+        "Accreditation registry check started: release=%s, age=%s d, max=%s d, force=%s",
+        release or "нет", age if age is not None else "?", max_age().days, force,
+    )
     if not force and is_fresh():
         with SessionLocal() as db:
             imported = db.query(AccreditationOrganization.id).first() is not None
         if imported:
+            logger.info("Accreditation registry is up to date: release=%s, age=%s d", release, age)
             return {"status": "unchanged", "release": release}
         # Архив актуален, но база пуста (например, после пересоздания БД) — импортируем заново.
+        logger.info("Accreditation archive is fresh, but the database is empty: importing %s", xml_path())
         records = await asyncio.to_thread(import_file, xml_path())
         with SessionLocal() as db:
             row = _sync_row(db, "ready", release, records)
@@ -319,6 +381,7 @@ async def refresh_accreditation(*, force: bool = False) -> dict:
             db.commit()
         return {"status": "updated", "release": release, "records": records}
 
+    logger.info("Accreditation registry archive is missing or stale: starting download")
     with SessionLocal() as db:
         _sync_row(db, "running")
     try:

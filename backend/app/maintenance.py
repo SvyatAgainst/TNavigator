@@ -138,7 +138,10 @@ async def sync_accreditation_directory():
     from .accreditation_registry import refresh_accreditation
 
     with database_lock("accreditation", 207) as acquired:
-        return await refresh_accreditation() if acquired else {}
+        if not acquired:
+            logger.info("Accreditation registry check skipped: another process is already running it")
+            return {}
+        return await refresh_accreditation()
 
 async def refresh_accreditation_directory():
     while True:
@@ -148,7 +151,9 @@ async def refresh_accreditation_directory():
             logger.info("Accreditation registry refresh: %s", outcome or "already running")
         except Exception:
             logger.exception("Accreditation registry refresh failed")
-        await asyncio.sleep(86400 if outcome.get("status") in ("updated", "unchanged") else 900)
+        delay = 86400 if outcome.get("status") in ("updated", "unchanged") else 900
+        logger.info("Accreditation registry next check in %s s", delay)
+        await asyncio.sleep(delay)
 
 
 async def sync_vacancy_feeds(*, region=None):
@@ -188,15 +193,18 @@ async def refresh_vacancies():
 async def worker():
     from .metro_monitor import refresh_metro
 
+    logger.info("Catalog worker starting: intervals monitor=%s s, metro=%s s", MONITOR_INTERVAL_SECONDS, METRO_CHECK_INTERVAL_SECONDS)
     with database_lock("worker", 203) as acquired:
         if not acquired:
             logger.info("Catalog worker already running")
             return
-        jobs = []
+        # Проверка реестра запускается сразу при старте сервиса, даже если остальные джобы выключены.
+        jobs = [refresh_accreditation_directory()]
         if MONITOR_INTERVAL_SECONDS:
-            jobs.extend((refresh_sources(), refresh_reference_directory(), refresh_accreditation_directory(), refresh_vacancies()))
+            jobs.extend((refresh_sources(), refresh_reference_directory(), refresh_vacancies()))
         if METRO_CHECK_INTERVAL_SECONDS:
             jobs.append(refresh_metro())
+        logger.info("Catalog worker started: %s jobs, accreditation registry check runs now", len(jobs))
         await asyncio.gather(*jobs)
 
 

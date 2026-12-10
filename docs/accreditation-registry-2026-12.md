@@ -125,9 +125,34 @@ Frontend менять не пришлось: страница `/catalog`, вкл
 
 `refresh_metro()` и CLI-обход вызывают `source_directory(education_rows() + registry_catalog_rows(), all_regions=True)`. Раньше в обход попадали только Москва и Санкт-Петербург; теперь — все регионы, но только для записей реестра. Дальше работает существующий конвейер: очередь `MetroSourceCheck`, скачивание через `public_http`, детерминированный парсер HTML/PDF/XLSX, сохранение страниц и изменений.
 
-## 6. Запуск
+## 6. Запуск и логи
 
-Автоматически: `worker` при старте и далее раз в сутки (при ошибке — через 15 минут).
+Автоматически: `worker` при старте **сразу** запускает проверку реестра, затем повторяет раз в сутки (при ошибке — через 15 минут). Проверка выполняется даже при `MONITOR_INTERVAL_SECONDS=0`; остальные фоновые задачи в этом случае выключены.
+
+Что пишется в лог (уровень INFO, в консоль `start.sh`):
+
+```text
+Catalog worker starting: intervals monitor=21600 s, metro=21600 s
+Catalog worker started: 5 jobs, accreditation registry check runs now
+Accreditation registry check started: release=20261210, age=0 d, max=7 d, force=False
+Accreditation registry is up to date: release=20261210, age=0 d
+
+# если архив устарел или отсутствует:
+Accreditation registry archive is missing or stale: starting download
+Accreditation registry download started: https://isga.obrnadzor.gov.ru/...
+Accreditation registry download: HTTP 200, 353.8 MB
+Accreditation registry download: 18.4 MB (5.2%), 0.12 MB/s, осталось ~2810 с
+Accreditation archive downloaded: 353.8 MB
+Accreditation registry extraction started: data-20261210-structure-20160713.xml (1028.1 MB)
+Accreditation registry extraction: 64.0 of 1028.1 MB (6.2%)
+Accreditation registry import started: .../raoo.xml (1028.1 MB)
+Accreditation registry import: 5000 certificates parsed, 4312 organizations matched
+Accreditation registry import finished: 3453 organizations (parsed 120000 certificates, deactivated 12)
+Accreditation registry refresh: {'status': 'updated', 'release': '20261210', 'records': 3453}
+Accreditation registry next check in 86400 s
+```
+
+Скачивание логируется не чаще раза в 5 секунд: проценты, скорость и ETA. API при старте пишет `API starting` / `API ready`.
 
 Вручную:
 
@@ -164,6 +189,7 @@ print(r.import_file())              # импорт уже скачанного X
 - `KindName`/`TypeName` в реестре пустые, поэтому тип организации определяется только по `EduLevelName` программ.
 - Сайты-порталы (`bus.gov.ru`) считаются валидными, но не используются для дедупликации: иначе разные колледжи склеились бы в один.
 - Архив и XML лежат в `backend/data/accreditation/` и намеренно не коммитятся (`.gitignore`).
+- Проверку можно запустить принудительно: `refresh_accreditation(force=True)` — перекачает архив, даже если он свежий.
 
 ## 8. Проверка
 
