@@ -290,16 +290,21 @@ def extract(archive_file: Path | None = None, target: Path | None = None) -> Pat
                     raise ValueError("Неожиданное содержимое XML-выгрузки")
                 sink.write(head)
                 written = len(head)
-                last_log = monotonic()
+                started = last_log = monotonic()
                 while chunk := source.read(1 << 20):
                     sink.write(chunk)
                     written += len(chunk)
-                    if monotonic() - last_log >= 5:
-                        last_log = monotonic()
+                    now = monotonic()
+                    if now - last_log >= 5:
+                        last_log = now
+                        elapsed = now - started
+                        speed = written / elapsed / 1_000_000 if elapsed else 0
+                        left = (member.file_size - written) / (speed * 1_000_000) if speed else 0
                         logger.info(
-                            "Accreditation registry extraction: %.1f of %.1f MB (%.1f%%)",
+                            "Accreditation registry extraction: %.1f of %.1f MB (%.1f%%), %.2f MB/s, осталось ~%.0f с",
                             written / 1_000_000, member.file_size / 1_000_000,
                             written * 100 / member.file_size if member.file_size else 0,
+                            speed, max(left, 0),
                         )
             temp.replace(target)
         except Exception:

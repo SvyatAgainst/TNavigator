@@ -1,7 +1,8 @@
 """Экспорт активных организаций реестра аккредитаций в JSON без базы данных.
 
 Читает уже скачанный XML (``backend/data/accreditation/raoo.xml``), при его
-отсутствии распаковывает архив. Запуск из каталога ``backend``::
+отсутствии распаковывает архив. Во время разбора показывает прогресс и ETA.
+Запуск из каталога ``backend``::
 
     .venv/bin/python Services/export_accreditations.py
 
@@ -14,6 +15,7 @@ import os
 import sys
 from datetime import date
 from pathlib import Path
+from time import monotonic
 
 # Поддержка запуска как файлом (python Services/export_accreditations.py), так и модулем.
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -30,6 +32,63 @@ from app.config import BASE_DIR
 
 logger = logging.getLogger(__name__)
 DEFAULT_PATH = BASE_DIR.parent / "doc" / "Data" / "accreditations.json"
+BAR_WIDTH = 28
+
+def _duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+class _ProgressReader:
+    """Считает прочитанные байты, чтобы показывать прогресс разбора XML."""
+
+    def __init__(self, raw, total: int):
+        self.raw = raw
+        self.total = total
+        self.position = 0
+        self.started = monotonic()
+        self.last = self.started
+        self.next_log = 10
+        self.tty = sys.stderr.isatty()
+
+    def read(self, size: int = -1):
+        chunk = self.raw.read(size)
+        self.position += len(chunk)
+        now = monotonic()
+        if now - self.last < 0.25:
+            return chunk
+        self.last = now
+        percent = self.position * 100 / self.total if self.total else 0
+        elapsed = now - self.started
+        speed = self.position / elapsed if elapsed else 0
+        left = (self.total - self.position) / speed if speed and self.total else 0
+        if self.tty:
+            filled = min(BAR_WIDTH, int(percent * BAR_WIDTH / 100))
+            bar = "#" * filled + "-" * (BAR_WIDTH - filled)
+            line = (
+                f"\rРазбор XML [{bar}] {percent:5.1f}% | "
+                f"{self.position / 1_000_000:.0f}/{self.total / 1_000_000:.0f} МБ | "
+                f"{_duration(elapsed)} | осталось ~{_duration(left)}"
+            )
+            sys.stderr.write(line)
+            sys.stderr.flush()
+        elif percent >= self.next_log:
+            self.next_log = int(percent // 10) * 10 + 10
+            logger.info(
+                "Разбор XML: %.0f%% (%.0f/%.0f МБ), прошло %s, осталось ~%s",
+                percent, self.position / 1_000_000, self.total / 1_000_000,
+                _duration(elapsed), _duration(left),
+            )
+        return chunk
+
+    def finish(self, parsed: int) -> None:
+        elapsed = monotonic() - self.started
+        message = f"Разбор XML завершён: {parsed} организаций за {_duration(elapsed)}"
+        if self.tty:
+            sys.stderr.write("\r" + " " * 140 + "\r")
+        sys.stderr.write(message + "\n")
+        sys.stderr.flush()
 
 def _newer(current: dict, candidate: dict) -> bool:
     """При дублях сертификатов оставляет запись с более поздней датой выдачи."""
@@ -50,10 +109,13 @@ def export_xml(source: Path | str | None = None, target: Path | str | None = Non
         )
     target = Path(target or os.getenv("ACCREDITATION_EXPORT_PATH") or DEFAULT_PATH)
     best: dict[str, dict] = {}
-    for row in iter_organizations(source):
-        previous = best.get(row["id"])
-        if previous is None or _newer(previous, row):
-            best[row["id"]] = row
+    with source.open("rb") as raw:
+        reader = _ProgressReader(raw, source.stat().st_size)
+        for row in iter_organizations(reader):
+            previous = best.get(row["id"])
+            if previous is None or _newer(previous, row):
+                best[row["id"]] = row
+        reader.finish(len(best))
     rows = sorted(best.values(), key=lambda row: (row.get("title") or "", row.get("id") or ""))
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_suffix(target.suffix + ".tmp")
