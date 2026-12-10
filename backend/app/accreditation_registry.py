@@ -270,7 +270,7 @@ def extract(archive_file: Path | None = None, target: Path | None = None) -> Pat
 async def download(target: Path | None = None) -> Path:
     target = target or archive_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_suffix(".part")
+    temp = target.parent / f"{target.name}.part"
     size = 0
     async with PublicHTTP(proxy_subnet=LOCAL_DNS_PROXY_SUBNET, read_timeout=300) as client, client.stream(
         URL, HOSTS, https_only=True, timeout=3600,
